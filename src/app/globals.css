@@ -1,0 +1,43 @@
+@import "tailwindcss";
+
+/* Màu lấy từ bản mẫu prototype/index.html — giữ nguyên giao diện QC đã duyệt. */
+:root {
+  --bg: #f4f1ea;
+  --card: #ffffff;
+  --ink: #1c1f1d;
+  --mute: #6b6f6a;
+  --line: #e2ddd2;
+  --pri: #1f6b52;
+  --pri-soft: #e7f1ec;
+  --dark: #1f2a24;
+  --warn: #b7791f;
+  --bad: #c2372b;
+  --bad-soft: #fbe9e7;
+  --good: #1f7a43;
+  --good-soft: #e4f3e8;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-card: var(--card);
+  --color-ink: var(--ink);
+  --color-mute: var(--mute);
+  --color-line: var(--line);
+  --color-pri: var(--pri);
+  --color-pri-soft: var(--pri-soft);
+  --color-dark: var(--dark);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--ink);
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
