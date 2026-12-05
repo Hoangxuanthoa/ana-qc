@@ -9,7 +9,7 @@ Cập nhật: 05/12/2026 (cuối buổi ở máy công ty).
 | 1a | App Next.js theo quy ước ANA-RND, chạy trên https://ana-qc.vercel.app | Xong |
 | 1b | Supabase `ana-qc` (Singapore), 10 bảng `qc_*`, nạp 21 lỗi mẫu | Xong |
 | 1c | Đăng nhập email + mật khẩu; 4 tài khoản (3 QC + Admin) | Xong, anh đã đăng nhập thử trên link thật |
-| 1d | Kho ảnh Cloudflare R2 `ana-qc` (riêng tư), link gửi/xem ảnh có thời hạn | Xong trên máy; trên link thật chưa thử gửi ảnh |
+| 1d | Kho ảnh Cloudflare R2 `ana-qc` (riêng tư), link gửi/xem ảnh có thời hạn | Xong, đã thử gửi/xem ảnh cả trên máy lẫn link thật |
 
 Tài khoản:
 - Mr. Hong — hongqc@artexnaman.com (QC)
@@ -20,7 +20,6 @@ Tài khoản:
 
 ## Việc dở dang / cần nhớ
 
-1. **Thử gửi ảnh trên link thật** (ana-qc.vercel.app) sau khi Vercel build xong bản "Bước 1d". Trên máy đã thử thành công.
 2. **Xoá file `.env.vercel`** trong thư mục dự án — chứa khoá R2, Vercel đã nhận xong.
 3. **Nhắc 3 QC đổi mật khẩu** sau lần đăng nhập đầu. App chưa có nút đổi mật khẩu → làm ở bước sau.
 4. **Bật bảo mật 2 lớp (2FA) cho Vercel** khi rảnh (Vercel nhắc mỗi ngày).
