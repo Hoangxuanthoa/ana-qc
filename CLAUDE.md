@@ -12,10 +12,20 @@ Thay hẳn app AppSheet cũ. **Không dùng lại dữ liệu cũ.**
 Người dùng: QC dùng **iPhone**, gần như luôn có mạng. Hiện có 3 QC: Mr. Hong, Mr. Linh, Mr. Tuong.
 Có 3 loại kiểm: Inline, **Final** (dùng nhiều nhất, làm trước), Loading.
 
+## ĐÃ CHỐT 05/12/2026 — đọc trước, ưu tiên hơn các mục bên dưới
+Anh nói: **"Nói chung mình cứ làm tương tự như ANA-RND"** (repo `Hoangxuanthoa/ANA-RND`, trước đây tên design-library; máy công ty ở `D:\CÁ NHÂN\CLAUDE\ANA-RND`). Gặp lựa chọn nào thì xem ANA-RND làm thế nào và làm theo; chỉ hỏi anh khi ANA-RND chưa có tiền lệ.
+- **Không dùng RLS / hàm RPC Postgres.** Như ANA-RND: mọi dữ liệu đi qua API Next.js + Prisma, kiểm tra quyền trong `src/lib/auth.ts` (`getSessionUser`). Lưu cả phiếu một lần dùng `prisma.$transaction`.
+- Prisma: model `QcXxx` + `@@map("qc_xxx")`, cột camelCase (giống ANA-RND), enum cũng có tiền tố `qc_`. Người dùng ở bảng `qc_users` (không phải `profiles`), id = `auth.users.id`, khớp theo email.
+- Supabase: dự án riêng `ana-qc` (ref `pzjxpgwjhnwljeutkqwc`, Singapore). Vercel: `ana-qc.vercel.app`, vùng `sin1`.
+- R2: **kho riêng tư mới `ana-qc`** (khác ANA-RND có chủ đích — ảnh/báo cáo gửi khách), đọc bằng link có thời hạn. Khoá R2 chỉ được quyền với kho này. Tài khoản Cloudflare còn chứa kho ERP thật `artex-nam-an-prod` — không đụng vào.
+- Đăng nhập: email + mật khẩu (như ANA-RND). Tên miền: `*.vercel.app` trước.
+- Dịch tiếng Anh: **chưa chốt** (em khuyên Claude API + bảng thuật ngữ) — hỏi anh trước bước 2.
+- Tiến độ và việc dở dang: xem `PROGRESS.md`.
+
 ## Stack (đã chốt, giống các dự án khác của anh)
 **GitHub + Vercel + Supabase + Cloudflare R2**
-- Next.js (App Router, TypeScript), deploy lên Vercel. Repo: `Hoangxuanthoa/ana-qc`, đã tạo, đang trống.
-- Supabase: Postgres, Auth và RLS.
+- Next.js (App Router, TypeScript), deploy lên Vercel. Repo: `Hoangxuanthoa/ana-qc`.
+- Supabase: Postgres và Auth (không dùng RLS — xem mục ĐÃ CHỐT).
 - Cloudflare R2: lưu ảnh và PDF. ERP của anh cũng lưu file trên R2.
   - Điện thoại upload thẳng lên R2 bằng presigned URL do API Next.js cấp, không đi qua server.
 - Dự án tham khảo cùng stack: `Hoangxuanthoa/design-library` (Next.js, Prisma, Supabase). Xem cách anh đặt cấu trúc và cấu hình ở đó để làm cho thống nhất.
