@@ -19,7 +19,7 @@ Anh nói: **"Nói chung mình cứ làm tương tự như ANA-RND"** (repo `Hoan
 - Supabase: dự án riêng `ana-qc` (ref `pzjxpgwjhnwljeutkqwc`, Singapore). Vercel: `ana-qc.vercel.app`, vùng `sin1`.
 - R2: **kho riêng tư mới `ana-qc`** (khác ANA-RND có chủ đích — ảnh/báo cáo gửi khách), đọc bằng link có thời hạn. Khoá R2 chỉ được quyền với kho này. Tài khoản Cloudflare còn chứa kho ERP thật `artex-nam-an-prod` — không đụng vào.
 - Đăng nhập: email + mật khẩu (như ANA-RND). Tên miền: `*.vercel.app` trước.
-- Dịch tiếng Anh: **chưa chốt** (em khuyên Claude API + bảng thuật ngữ) — hỏi anh trước bước 2.
+- Dịch tiếng Anh: **chưa chốt** (em khuyên Claude API + bảng thuật ngữ). 05/12/2026 anh bảo tạm bỏ qua, làm ổn các phần khác rồi quyết sau.
 - Tiến độ và việc dở dang: xem `PROGRESS.md`.
 
 ## Stack (đã chốt, giống các dự án khác của anh)

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { getPresignedReadUrl } from "@/lib/storage/r2";
 import { isQcKey } from "@/lib/storage/keys";
 
@@ -15,7 +15,11 @@ export async function GET(request: Request) {
   const key = params.get("key");
   if (!isQcKey(key)) return NextResponse.json({ error: "Sai đường dẫn file." }, { status: 400 });
 
-  // TODO bước 2/4: kiểm tra người này được xem phiếu chứa file này.
+  // Đường dẫn dạng qc/<tháng>/<mã phiếu>/<file> → người này phải có quyền với phiếu đó.
+  const insp = await loadEditableInspection(me, key.split("/")[2]);
+  if (insp === "missing") return NextResponse.json({ error: "Không tìm thấy phiếu." }, { status: 404 });
+  if (insp === "forbidden") return NextResponse.json({ error: "Không có quyền." }, { status: 403 });
+
   const url = await getPresignedReadUrl({ key, downloadName: params.get("download") ?? undefined });
   return NextResponse.json({ url });
 }

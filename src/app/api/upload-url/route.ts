@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { getPresignedUploadUrl } from "@/lib/storage/r2";
 import { isUuid, photoKey, reportKey } from "@/lib/storage/keys";
 
@@ -31,8 +31,12 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Loại file không hợp lệ." }, { status: 400 });
   }
 
-  // TODO bước 2: khi phiếu đã có trên máy chủ, kiểm tra người này có quyền
-  // ghi vào phiếu đó (người tạo/người cùng kiểm, hoặc quản lý).
+  // Điện thoại luôn lưu phiếu lên trước rồi mới gửi ảnh/báo cáo, nên phiếu
+  // phải có sẵn ở đây và người này phải có quyền với nó.
+  const insp = await loadEditableInspection(me, body.inspectionId);
+  if (insp === "missing") return NextResponse.json({ error: "Phiếu chưa có trên máy chủ." }, { status: 409 });
+  if (insp === "forbidden") return NextResponse.json({ error: "Không có quyền." }, { status: 403 });
+
   const url = await getPresignedUploadUrl({ key, contentType });
   return NextResponse.json({ url, key, contentType });
 }

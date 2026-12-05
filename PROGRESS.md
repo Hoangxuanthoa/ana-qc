@@ -1,6 +1,6 @@
 # ANA QC — Tiến độ và việc dở dang
 
-Cập nhật: 05/12/2026 (cuối buổi ở máy công ty).
+Cập nhật: 05/12/2026 (máy nhà, sau khi làm bước 2).
 
 ## Đã xong — Bước 1 (nền móng)
 
@@ -26,12 +26,20 @@ Tài khoản:
 5. **Tắt bản Apps Script cũ** trên tài khoản henry@artexnaman.com: Apps Script → Deploy → Manage deployments → Archive; xoá Sheet "ANA QC DATA" và thư mục Drive "ANA QC" nếu không cần.
 6. Supabase: tổ chức của anh giờ có 2 dự án (ANA-RND, ana-qc) — đã chạm giới hạn gói miễn phí.
 
-## Bước tiếp theo — Bước 2
+## Bước 2 — Luồng kiểm Final (đang làm, máy nhà 05/12/2026)
 
-Chuyển luồng kiểm **Final** từ bản mẫu `prototype/` sang app thật, giữ nguyên cách dùng:
-màn hình chụp (Cap), lỗi + AQL, lưu trên máy (IndexedDB) rồi đồng bộ, PDF song ngữ.
-Trong API `upload-url` / `file-url` còn 2 chỗ `TODO bước 2`: kiểm tra người dùng có quyền với phiếu.
-Cần anh chốt trước bước 2: **dịch tiếng Anh bằng Claude API + bảng thuật ngữ** (em khuyên) hay Google Translate.
+Đã chuyển từ bản mẫu sang app thật, giữ nguyên cách dùng. Đã chạy thử toàn luồng trên máy (khổ iPhone, camera giả):
+tạo phiếu → thêm mã hàng → chụp (tự sang nhóm khi đủ tấm) → chụp lỗi, chọn tên lỗi, +/− SL → hoàn tất → PDF tiếng Việt.
+Dữ liệu, ảnh, PDF lên database + R2 đúng. **Chưa thử trên iPhone thật** (cần đưa lên Vercel, camera chỉ chạy trên https).
+
+- Code điện thoại: `src/components/qc/*` (màn hình), `src/lib/qc/*` (AQL, lưu trên máy, đồng bộ, PDF).
+- API: `bootstrap` (danh mục), `inspections/[id]` (lưu/xoá cả phiếu), `photos`, `reports`; `upload-url`/`file-url` đã kiểm tra quyền.
+- Quyền với phiếu: người tạo, người cùng kiểm, hoặc Quản lý/Admin (`canEditInspection` trong `src/lib/auth.ts`).
+- **Dịch tiếng Anh: anh bảo tạm bỏ qua, quyết sau.** Bản EN hiện có tên lỗi/nhóm ảnh/tiêu đề tiếng Anh, phần QC tự gõ giữ tiếng Việt.
+- Phiếu thử `F261205-JFL3` (khách TEST-KH, đơn TEST-001) còn trên máy chủ — xoá bằng nút ⋯ trong phiếu khi không cần.
+- Ở máy nhà: thư mục `D:\WORK\ana-qc`. Mạng nhà chậm (mỗi truy vấn Supabase 1–3 giây) nên chạy trên máy thấy lưu chậm — không phải lỗi app.
+
+Còn lại của bước 2: thử trên iPhone thật, sửa theo góp ý của anh và QC.
 
 ---
 

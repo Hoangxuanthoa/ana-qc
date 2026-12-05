@@ -23,3 +23,24 @@ export async function getSessionUser() {
 export const canViewAllInspections = (role: QcRole) => role === "MANAGER" || role === "ADMIN";
 export const canManageCatalog = (role: QcRole) => role === "MANAGER" || role === "ADMIN";
 export const canManageUsers = (role: QcRole) => role === "ADMIN";
+
+// Ai được xem và sửa một phiếu: người tạo, người cùng kiểm, hoặc quản lý.
+export function canEditInspection(
+  me: { id: string; role: QcRole },
+  insp: { createdById: string; inspectorIds: string[] },
+) {
+  return canViewAllInspections(me.role) || insp.createdById === me.id || insp.inspectorIds.includes(me.id);
+}
+
+// Đọc phiếu (chỉ các cột cần để xét quyền) và trả về:
+//   "missing" nếu phiếu chưa có trên máy chủ, "forbidden" nếu không có quyền,
+//   hoặc chính phiếu đó nếu được phép.
+export async function loadEditableInspection(me: { id: string; role: QcRole }, inspectionId: string) {
+  const insp = await prisma.qcInspection.findUnique({
+    where: { id: inspectionId },
+    select: { id: true, createdById: true, inspectorIds: true },
+  });
+  if (!insp) return "missing" as const;
+  if (!canEditInspection(me, insp)) return "forbidden" as const;
+  return insp;
+}
