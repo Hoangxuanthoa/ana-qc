@@ -1,0 +1,271 @@
+// ANA QC — Database schema
+// Quy ước giống ANA-RND để bên ERP gộp dễ:
+//   - Model tên dạng QcXxx, bảng thật trong database dạng qc_xxx (@@map),
+//     cột camelCase như ANA-RND.
+//   - Mọi bảng và kiểu enum đều có tiền tố qc_ → gộp vào database ERP
+//     không trùng tên với bảng nào của ERP hay của ANA-RND.
+//   - Danh mục, phiếu kiểm và dòng mã hàng có cột erpRef (mã bên ERP,
+//     tạm để trống) — khi gộp chỉ cần nối các cột này sang bảng ERP.
+// Đăng nhập dùng Supabase Auth; QcUser.id = auth.users.id, khớp theo email.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ---------- NGƯỜI DÙNG ----------
+
+model QcUser {
+  id        String   @id @db.Uuid // = auth.users.id
+  email     String   @unique
+  fullName  String
+  role      QcRole   @default(QC)
+  isActive  Boolean  @default(true)
+  erpRef    String?
+  createdAt DateTime @default(now())
+
+  createdInspections QcInspection[]
+
+  @@map("qc_users")
+}
+
+enum QcRole {
+  QC
+  MANAGER
+  ADMIN
+
+  @@map("qc_role")
+}
+
+// ---------- DANH MỤC ----------
+// QC chọn trong danh sách hoặc gõ mới; mục mới tự thêm vào danh mục.
+
+model QcCustomer {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String?  @unique
+  name      String
+  sales     String?
+  erpRef    String?
+  createdAt DateTime @default(now())
+
+  inspections QcInspection[]
+
+  @@index([name])
+  @@map("qc_customers")
+}
+
+model QcSupplier {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String?  @unique
+  name      String
+  address   String?
+  erpRef    String?
+  createdAt DateTime @default(now())
+
+  items QcInspectionItem[]
+
+  @@index([name])
+  @@map("qc_suppliers")
+}
+
+model QcDefectType {
+  id        String     @id @default(uuid()) @db.Uuid
+  code      String     @unique // L01, L02, ...
+  nameVi    String
+  nameEn    String
+  severity  QcSeverity
+  groupName String?
+  active    Boolean    @default(true)
+  erpRef    String?
+  createdAt DateTime   @default(now())
+
+  itemDefects QcItemDefect[]
+
+  @@map("qc_defect_types")
+}
+
+enum QcSeverity {
+  CR
+  MA
+  MI
+
+  @@map("qc_severity")
+}
+
+// ---------- PHIẾU KIỂM ----------
+
+model QcInspection {
+  id             String           @id @db.Uuid // do điện thoại sinh, để gửi lại không bị trùng
+  code           String           @unique // dạng F261205-XXXX
+  type           QcInspectionType
+  status         QcStatus         @default(DRAFT)
+  customerId     String?          @db.Uuid
+  customer       QcCustomer?      @relation(fields: [customerId], references: [id])
+  orderNo        String?
+  piNo           String?
+  inspectionDate DateTime         @db.Date
+  inspectorIds   String[]         @db.Uuid // QcUser.id của những người cùng kiểm
+  totalQty       Int?
+  packedPct      Decimal?         @db.Decimal(5, 2)
+  resultAuto     QcResult? // tính từ AQL các mã hàng
+  resultOverride QcResult? // QC sửa tay; null = dùng kết quả tự động
+  remarksVi      String?
+  remarksEn      String?
+  tbdhRef        String? // số TBĐH bên ERP, để sẵn
+  erpRef         String?
+  createdById    String           @db.Uuid
+  createdBy      QcUser           @relation(fields: [createdById], references: [id])
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  completedAt    DateTime?
+
+  items   QcInspectionItem[]
+  photos  QcPhoto[]
+  reports QcReport[]
+
+  @@index([customerId])
+  @@index([orderNo])
+  @@index([inspectionDate])
+  @@index([createdById])
+  @@map("qc_inspections")
+}
+
+enum QcInspectionType {
+  INLINE
+  FINAL
+  LOADING
+
+  @@map("qc_inspection_type")
+}
+
+enum QcStatus {
+  DRAFT
+  DONE
+
+  @@map("qc_status")
+}
+
+enum QcResult {
+  PASS
+  FAIL
+  PENDING // Chờ duyệt
+
+  @@map("qc_result")
+}
+
+// Một mã hàng trong phiếu, kèm số liệu AQL đã tính sẵn.
+model QcInspectionItem {
+  id            String       @id @db.Uuid // do điện thoại sinh
+  inspectionId  String       @db.Uuid
+  inspection    QcInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  seq           Int
+  itemNo        String
+  description   String?
+  lotQty        Int?
+  supplierId    String?      @db.Uuid
+  supplier      QcSupplier?  @relation(fields: [supplierId], references: [id])
+  cartonSize    String?
+  sampleCartons Int?
+  noteVi        String?
+  noteEn        String?
+  erpRef        String?
+
+  // AQL
+  sampleSize Int?
+  allowCr    Int?
+  allowMa    Int?
+  allowMi    Int?
+  foundCr    Int       @default(0)
+  foundMa    Int       @default(0)
+  foundMi    Int       @default(0)
+  result     QcResult?
+
+  defects QcItemDefect[]
+  photos  QcPhoto[]
+
+  @@unique([inspectionId, seq])
+  @@map("qc_inspection_items")
+}
+
+// Lỗi tìm thấy trên một mã hàng. Lưu kèm tên lỗi và mức lỗi tại thời điểm
+// kiểm, để báo cáo cũ không đổi khi danh mục lỗi được sửa sau này.
+model QcItemDefect {
+  id           String           @id @db.Uuid // do điện thoại sinh (ảnh lỗi trỏ vào đây)
+  itemId       String           @db.Uuid
+  item         QcInspectionItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  defectTypeId String?          @db.Uuid
+  defectType   QcDefectType?    @relation(fields: [defectTypeId], references: [id])
+  code         String?
+  nameVi       String?
+  nameEn       String?
+  severity     QcSeverity?
+  qty          Int              @default(1)
+  noteVi       String?
+  noteEn       String?
+
+  photos QcPhoto[]
+
+  @@index([itemId])
+  @@map("qc_item_defects")
+}
+
+// ---------- ẢNH & BÁO CÁO (file nằm trên R2) ----------
+
+model QcPhoto {
+  id           String            @id @db.Uuid // do điện thoại sinh
+  inspectionId String            @db.Uuid
+  inspection   QcInspection      @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  itemId       String?           @db.Uuid
+  item         QcInspectionItem? @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  defectId     String?           @db.Uuid // null nếu không phải ảnh lỗi
+  defect       QcItemDefect?     @relation(fields: [defectId], references: [id], onDelete: Cascade)
+  groupKey     String // overview, carton_dim, marka, ... (xem prototype/config.js)
+  slot         Int? // thứ tự tấm trong nhóm có "shots"
+  labelVi      String?
+  labelEn      String?
+  r2Key        String // qc/<yyyy-MM>/<inspection_id>/<photo_id>.jpg
+  width        Int?
+  height       Int?
+  bytes        Int?
+  takenAt      DateTime?
+  createdAt    DateTime          @default(now())
+
+  @@index([inspectionId])
+  @@map("qc_photos")
+}
+
+model QcReport {
+  id           String       @id @default(uuid()) @db.Uuid
+  inspectionId String       @db.Uuid
+  inspection   QcInspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+  lang         QcLang
+  r2Key        String
+  createdAt    DateTime     @default(now())
+
+  @@unique([inspectionId, lang])
+  @@map("qc_reports")
+}
+
+enum QcLang {
+  VI
+  EN
+
+  @@map("qc_lang")
+}
+
+// ---------- DỊCH ----------
+// Bảng thuật ngữ mây tre cho phần dịch tiếng Anh (VD: "đan lỏng" → "loosely woven").
+
+model QcGlossary {
+  id        String   @id @default(uuid()) @db.Uuid
+  vi        String   @unique
+  en        String
+  createdAt DateTime @default(now())
+
+  @@map("qc_glossary")
+}
