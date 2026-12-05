@@ -41,6 +41,31 @@ Dữ liệu, ảnh, PDF lên database + R2 đúng. **Chưa thử trên iPhone th
 
 Còn lại của bước 2: thử trên iPhone thật, sửa theo góp ý của anh và QC.
 
+Anh đã thử trên iPhone (05/12): **màn hình chụp ổn, nhanh**; còn nhiều chỗ khác cần sửa (anh sẽ gửi danh sách).
+
+## Hướng làm mới (đề xuất 05/12/2026 — anh đang suy nghĩ, CHƯA chốt, chưa sửa code)
+
+Bản hiện tại bê nguyên logic AppSheet (phiếu = nhóm ảnh + lỗi). Đề xuất chuyển sang **phiếu theo mục kiểm (checkpoint)**
+như báo cáo QIMA/SGS/Intertek: mỗi mục có kết quả Đạt / Không đạt / Không áp dụng + số đo + ảnh + ghi chú. Anh thấy hướng đi sáng.
+
+- **Mục kiểm Final:** số lượng (% đóng gói, cảnh báo dưới 80%), đóng gói/marka/nhãn, barcode (quét thật), kích thước/trọng lượng,
+  độ ẩm, tay nghề (AQL Cr/Ma/Mi), thử tại chỗ (thả rơi, chịu tải, mùi mốc), so mẫu duyệt.
+- **Nhập số đo:** kích thước so thông số ± dung sai (tự tô đỏ); độ ẩm nhập từng mẫu, tự tính cao nhất/trung bình so ngưỡng khách.
+- **Mẫu kiểm (template) theo khách/loại hàng**, Admin tự soạn trên web: mục nào, ngưỡng bao nhiêu, AQL bao nhiêu.
+- **AQL ISO 2859-1 chỉnh theo khách** (mức I/II/III, S; Ma/Mi riêng). Lô nhỏ: phải tăng cỡ mẫu theo bảng (app cũ cho 2–13 sp, 0 lỗi — chưa đúng chuẩn).
+- **Dữ liệu đầu vào:** Admin nạp đơn + mã hàng từ Excel kèm thông số và ảnh mẫu duyệt; sau này lấy từ TBĐH/ERP.
+- **Duyệt:** QC gửi duyệt → trưởng QC/anh duyệt trên web → khoá phiếu; ký tên trên điện thoại; tái kiểm nối với phiếu cũ.
+- **Báo cáo:** trang 1 tóm tắt mục kiểm; ảnh lỗi lên trước; khoanh lỗi trên ảnh; in giờ chụp (và vị trí) lên ảnh.
+- **Thống kê:** tỉ lệ không đạt theo NCC, lỗi theo mã hàng, độ ẩm theo mùa.
+- **Kỹ thuật:** xem phiếu trên mọi máy, nhiều QC cùng một phiếu, đổi mật khẩu trong app.
+
+Thứ tự đề xuất: **Đợt 1** cấu trúc theo mục kiểm + số đo + mẫu kiểm theo khách (giữ màn hình chụp) → **Đợt 2** duyệt/khoá,
+báo cáo tóm tắt, xem phiếu mọi máy → **Đợt 3** nạp đơn từ Excel, thống kê, nối ERP. Đợt 1 sửa cấu trúc dữ liệu — làm trước khi có dữ liệu thật.
+
+**Chờ anh gửi trước khi viết thiết kế đợt 1:** danh sách chỗ cần sửa sau khi thử; 1–2 báo cáo mẫu khách yêu cầu (hoặc của bên kiểm
+thứ ba); yêu cầu kiểm riêng của các khách chính (AQL, ngưỡng độ ẩm, thử thả rơi); những gì QC đo/thử tại xưởng ngoài chụp ảnh.
+Viết thiết kế cho anh duyệt rồi mới sửa code.
+
 ---
 
 ## Dùng qua lại 2 máy (công ty ↔ nhà)
