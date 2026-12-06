@@ -4,7 +4,9 @@ import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isUuid } from "@/lib/storage/keys";
 import { deleteFile } from "@/lib/storage/r2";
-import { autoResult, evalItem } from "@/lib/qc/aql";
+import { evalItem } from "@/lib/qc/aql";
+import { autoResult, itemResult } from "@/lib/qc/checklist";
+import { FINAL_GROUPS } from "@/lib/qc/config";
 
 export const runtime = "nodejs";
 
@@ -12,6 +14,25 @@ type Ctx = { params: Promise<{ id: string }> };
 
 const SEVERITIES = new Set(["CR", "MA", "MI"]);
 const RESULTS = new Set(["PASS", "FAIL", "PENDING"]);
+const CHECKS = new Set(["PASS", "FAIL", "NA"]);
+const GROUP_KEYS = new Set(FINAL_GROUPS.map((g) => g.k));
+
+// { nhóm: [số | null] } — chỉ nhận nhóm có thật, tối đa 50 số mỗi nhóm.
+function keyedNums(v: unknown) {
+  const out: Record<string, (number | null)[]> = {};
+  if (v && typeof v === "object")
+    for (const [k, a] of Object.entries(v as Record<string, unknown>))
+      if (GROUP_KEYS.has(k) && Array.isArray(a))
+        out[k] = a.slice(0, 50).map((x) => (typeof x === "number" && Number.isFinite(x) ? x : null));
+  return out;
+}
+function keyedChecks(v: unknown) {
+  const out: Record<string, "PASS" | "FAIL" | "NA"> = {};
+  if (v && typeof v === "object")
+    for (const [k, c] of Object.entries(v as Record<string, unknown>))
+      if (GROUP_KEYS.has(k) && CHECKS.has(c as string)) out[k] = c as "PASS" | "FAIL" | "NA";
+  return out;
+}
 
 const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0, max) : "");
 const optStr = (v: unknown, max = 500) => str(v, max) || null;
@@ -63,6 +84,9 @@ function parseBody(id: string, b: Record<string, unknown>) {
       sampleCartons: optInt(raw.sampleCartons),
       noteVi: optStr(raw.noteVi, 2000),
       defects,
+      spec: keyedNums(raw.spec),
+      measures: keyedNums(raw.measures),
+      checks: keyedChecks(raw.checks),
     });
   }
 
@@ -117,8 +141,7 @@ export async function PUT(request: Request, { params }: Ctx) {
     supplierIds.set(name, found.id);
   }
 
-  const itemsForAql = data.items.map((i) => ({ lotQty: i.lotQty, defects: i.defects }));
-  const resultAuto = autoResult(itemsForAql);
+  const resultAuto = autoResult(data.items);
   const removedKeys: string[] = [];
 
   try {
@@ -184,7 +207,8 @@ export async function PUT(request: Request, { params }: Ctx) {
             foundCr: a.found.CR,
             foundMa: a.found.MA,
             foundMi: a.found.MI,
-            result: a.result,
+            result: itemResult(it),
+            checklist: { spec: it.spec, measures: it.measures, checks: it.checks },
           };
           await tx.qcInspectionItem.upsert({
             where: { id: it.id },

@@ -26,7 +26,13 @@ export type ItemDraft = {
   sampleCartons: number | null;
   noteVi: string;
   defects: DefectDraft[];
+  // Mục kiểm — khoá là mã nhóm (carton_dim, moisture, ...). Phiếu cũ có thể thiếu.
+  spec?: Record<string, (number | null)[]>; // thông số chuẩn theo tấm (Dài/Rộng/Cao/Cân nặng)
+  measures?: Record<string, (number | null)[]>; // số đo thực tế theo tấm / theo lần đo
+  checks?: Record<string, CheckStatus>; // kết quả QC chọn tay cho từng mục
 };
+
+export type CheckStatus = "PASS" | "FAIL" | "NA";
 
 export type InspectionDraft = {
   id: string;

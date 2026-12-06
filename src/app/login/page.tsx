@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 
 // Đăng nhập bằng email + mật khẩu, giống ANA-RND. Phiên đăng nhập được giữ
-// lâu trên máy, QC không phải gõ lại mỗi lần mở app.
+// lâu trên máy (cookie Supabase ~400 ngày), QC không phải gõ lại mỗi lần mở app.
+// "Ghi nhớ": app chỉ lưu EMAIL trên máy. Mật khẩu để iPhone/trình duyệt tự cất
+// (Keychain) — ô nhập có name + autocomplete chuẩn để iPhone gợi ý lưu và tự điền.
+const REMEMBER_KEY = "anaqc.loginEmail";
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
@@ -13,6 +16,12 @@ export default function LoginPage() {
   const [showPw, setShowPw] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [remember, setRemember] = useState(true);
+
+  useEffect(() => {
+    const saved = localStorage.getItem(REMEMBER_KEY);
+    if (saved) setEmail(saved);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -24,6 +33,8 @@ export default function LoginPage() {
       setLoading(false);
       return;
     }
+    if (remember) localStorage.setItem(REMEMBER_KEY, email.trim());
+    else localStorage.removeItem(REMEMBER_KEY);
     router.push("/");
     router.refresh();
   }
@@ -49,6 +60,8 @@ export default function LoginPage() {
           <span className="text-[13px] text-mute">Email</span>
           <input
             type="email"
+            name="email"
+            id="email"
             required
             autoComplete="username"
             autoCapitalize="none"
@@ -64,6 +77,8 @@ export default function LoginPage() {
           <div className="relative">
             <input
               type={showPw ? "text" : "password"}
+              name="password"
+              id="password"
               required
               autoComplete="current-password"
               value={password}
@@ -80,6 +95,16 @@ export default function LoginPage() {
           </div>
         </label>
 
+        <label className="-mt-2 flex items-center gap-2.5 text-sm text-ink">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={(e) => setRemember(e.target.checked)}
+            className="h-5 w-5 accent-[var(--pri)]"
+          />
+          Ghi nhớ email trên máy này
+        </label>
+
         <button
           type="submit"
           disabled={loading}
@@ -88,6 +113,9 @@ export default function LoginPage() {
           {loading ? "Đang đăng nhập…" : "Đăng nhập"}
         </button>
 
+        <p className="text-center text-[13px] text-mute">
+          Khi iPhone hỏi “Lưu mật khẩu?”, bấm Lưu — lần sau chỉ cần chạm để tự điền.
+        </p>
         <p className="text-center text-[13px] text-mute">Chưa có tài khoản? Liên hệ trưởng phòng để được cấp.</p>
       </form>
     </main>

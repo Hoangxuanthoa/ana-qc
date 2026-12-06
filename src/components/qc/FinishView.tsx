@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { useQc } from "./store";
 import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass, missingGroups } from "./common";
-import { evalItem, finalResult } from "@/lib/qc/aql";
+import { evalItem } from "@/lib/qc/aql";
+import { checkpoints, checkState, finalResult, itemResult } from "@/lib/qc/checklist";
 import { Local } from "@/lib/qc/local-db";
 import { buildReport, reportFileName, type Lang } from "@/lib/qc/report";
 import { Sync } from "@/lib/qc/sync";
@@ -22,8 +23,13 @@ export function FinishView() {
   const i = insp;
   const r = finalResult(i);
   const warn = i.items
-    .map((it) => ({ it, m: missingGroups(it, photos), und: it.defects.filter((d) => !d.defectTypeId).length }))
-    .filter((x) => x.m.length || x.und);
+    .map((it) => ({
+      it,
+      m: missingGroups(it, photos),
+      und: it.defects.filter((d) => !d.defectTypeId).length,
+      todo: checkpoints().filter((g) => checkState(it, g) === "TODO").map((g) => g.vi),
+    }))
+    .filter((x) => x.m.length || x.und || x.todo.length);
 
   async function makeReport(lang: Lang) {
     setBusy(true);
@@ -82,7 +88,7 @@ export function FinishView() {
       <div className="page">
         <SyncError />
         <div className="card">
-          <h3>Kết quả AQL từng mã hàng</h3>
+          <h3>Kết quả từng mã hàng</h3>
           <table className="sum">
             <thead>
               <tr>
@@ -91,12 +97,15 @@ export function FinishView() {
                 <th>Cr</th>
                 <th>Ma</th>
                 <th>Mi</th>
+                <th>Mục KĐ</th>
                 <th>KQ</th>
               </tr>
             </thead>
             <tbody>
               {i.items.map((it) => {
                 const a = evalItem(it);
+                const res = itemResult(it);
+                const nFail = checkpoints().filter((g) => checkState(it, g) === "FAIL").length;
                 return (
                   <tr key={it.id}>
                     <td>{it.itemNo}</td>
@@ -108,8 +117,9 @@ export function FinishView() {
                         </span>
                       </td>
                     ))}
+                    <td style={nFail ? { color: "var(--bad)", fontWeight: 700 } : undefined}>{nFail}</td>
                     <td>
-                      <span className={`badge ${badgeClass(a.result)}`}>{a.result ? RESULT_LABEL[a.result] : "—"}</span>
+                      <span className={`badge ${badgeClass(res)}`}>{res ? RESULT_LABEL[res] : "—"}</span>
                     </td>
                   </tr>
                 );
@@ -117,7 +127,7 @@ export function FinishView() {
             </tbody>
           </table>
           <p className="muted" style={{ margin: "8px 0 0" }}>
-            Số lỗi tìm thấy / số lỗi cho phép.
+            Lỗi tìm thấy / cho phép · Mục KĐ = số mục kiểm Không đạt.
           </p>
         </div>
 
@@ -126,7 +136,8 @@ export function FinishView() {
             <h3>Cần kiểm tra lại</h3>
             {warn.map((x) => (
               <div key={x.it.id} className="muted" style={{ margin: "4px 0" }}>
-                <b>{x.it.itemNo}</b>: {x.m.length ? "thiếu ảnh " + x.m.join(", ") : ""}
+                <b>{x.it.itemNo}</b>: {x.todo.length ? "chưa kiểm " + x.todo.join(", ") : ""}
+                {x.m.length ? `${x.todo.length ? " · " : ""}thiếu ảnh ${x.m.join(", ")}` : ""}
                 {x.und ? ` · ${x.und} lỗi chưa chọn tên` : ""}
               </div>
             ))}

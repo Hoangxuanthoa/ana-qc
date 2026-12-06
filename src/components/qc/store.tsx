@@ -9,7 +9,8 @@ import { Sync } from "@/lib/qc/sync";
 import { api, inspectionCode, today, uuid } from "@/lib/qc/util";
 import type { Catalog, Me } from "@/lib/qc/types";
 
-export type View = "home" | "insp" | "finish";
+export type View = "home" | "insp" | "item" | "finish";
+export type CaptureTarget = { itemId: string; group?: string };
 
 type Store = {
   me: Me;
@@ -28,8 +29,10 @@ type Store = {
   relabelPhotos: (match: (p: LocalPhoto) => boolean, labelVi: string, labelEn: string) => Promise<void>;
   toast: (msg: string, ms?: number) => void;
   openSheet: (render: (close: () => void) => ReactNode) => void;
-  capture: string | null; // id mã hàng đang chụp
-  setCapture: (itemId: string | null) => void;
+  itemId: string | null; // mã hàng đang mở ở màn hình chi tiết
+  openItem: (id: string) => void;
+  capture: CaptureTarget | null; // đang chụp mã hàng nào, mở ở mục nào
+  setCapture: (t: CaptureTarget | null) => void;
 };
 
 const Ctx = createContext<Store | null>(null);
@@ -59,7 +62,12 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
   const [photos, setPhotos] = useState<LocalPhoto[]>([]);
   const [toastMsg, setToastMsg] = useState<{ msg: string; on: boolean }>({ msg: "", on: false });
   const [sheets, setSheets] = useState<{ id: number; render: (close: () => void) => ReactNode }[]>([]);
-  const [capture, setCapture] = useState<string | null>(null);
+  const [capture, setCapture] = useState<CaptureTarget | null>(null);
+  const [itemId, setItemId] = useState<string | null>(null);
+  const openItem = useCallback((id: string) => {
+    setItemId(id);
+    setView("item");
+  }, []);
   const inspRef = useRef<LocalInspection | null>(null);
   const toastT = useRef<ReturnType<typeof setTimeout>>(undefined);
   const sheetSeq = useRef(0);
@@ -203,10 +211,12 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
       relabelPhotos,
       toast,
       openSheet,
+      itemId,
+      openItem,
       capture,
       setCapture,
     }),
-    [me, catalog, reloadCatalog, view, insp, photos, openInsp, newInsp, update, deleteInsp, addPhoto, removePhoto, relabelPhotos, toast, openSheet, capture],
+    [me, catalog, reloadCatalog, view, insp, photos, openInsp, newInsp, update, deleteInsp, addPhoto, removePhoto, relabelPhotos, toast, openSheet, itemId, openItem, capture],
   );
 
   return (

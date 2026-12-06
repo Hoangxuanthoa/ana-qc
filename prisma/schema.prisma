@@ -185,6 +185,11 @@ model QcInspectionItem {
   foundMi    Int       @default(0)
   result     QcResult?
 
+  // Mục kiểm (bản thử 06/12/2026): thông số chuẩn, số đo thực tế, kết quả
+  // từng mục — { spec: {nhóm: số[]}, measures: {nhóm: số[]}, checks: {nhóm: PASS|FAIL|NA} }.
+  // Khi chốt thiết kế sẽ tách thành bảng riêng.
+  checklist Json?
+
   defects QcItemDefect[]
   photos  QcPhoto[]
 

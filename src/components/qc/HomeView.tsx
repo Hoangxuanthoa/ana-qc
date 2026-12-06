@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useQc } from "./store";
 import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass } from "./common";
 import { Local, type LocalInspection } from "@/lib/qc/local-db";
-import { finalResult } from "@/lib/qc/aql";
+import { finalResult } from "@/lib/qc/checklist";
 import { fmtDate } from "@/lib/qc/util";
 import { createClient } from "@/lib/supabase/client";
 

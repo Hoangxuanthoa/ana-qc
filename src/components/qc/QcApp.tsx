@@ -8,6 +8,7 @@ import { QcProvider, useQc } from "./store";
 import { HomeView } from "./HomeView";
 import { InspView } from "./InspView";
 import { FinishView } from "./FinishView";
+import { ItemView } from "./ItemView";
 import { Capture } from "./Capture";
 import type { Me } from "@/lib/qc/types";
 
@@ -25,8 +26,8 @@ function Screens() {
   const { view, insp, capture } = useQc();
   return (
     <>
-      {view === "home" || !insp ? <HomeView /> : view === "insp" ? <InspView /> : <FinishView />}
-      {capture && insp && <Capture key={capture} itemId={capture} />}
+      {view === "home" || !insp ? <HomeView /> : view === "insp" ? <InspView /> : view === "item" ? <ItemView /> : <FinishView />}
+      {capture && insp && <Capture key={capture.itemId + (capture.group ?? "")} itemId={capture.itemId} startGroup={capture.group} />}
     </>
   );
 }

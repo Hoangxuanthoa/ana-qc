@@ -46,17 +46,4 @@ export function evalItem(item: {
   return { sample, allow, found, result: item.lotQty ? (pass ? "PASS" : "FAIL") : null };
 }
 
-// Kết quả tự động của cả phiếu: mọi mã hàng PASS thì PASS.
-export function autoResult(items: Parameters<typeof evalItem>[0][]): QcResult | null {
-  if (!items.length) return null;
-  return items.every((i) => evalItem(i).result === "PASS") ? "PASS" : "FAIL";
-}
-
-export function finalResult(insp: {
-  resultOverride: QcResult | null;
-  items: Parameters<typeof evalItem>[0][];
-}): QcResult | null {
-  return insp.resultOverride ?? autoResult(insp.items);
-}
-
 export const SEV_LABEL: Record<QcSeverity, string> = { CR: "Cr", MA: "Ma", MI: "Mi" };

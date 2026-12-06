@@ -4,7 +4,8 @@
 // làm phần dịch.
 import type { jsPDF as JsPDF } from "jspdf";
 import { COMPANY, DEFECT_GROUP, FINAL_GROUPS, PDF_PHOTO_MAX, PDF_PHOTO_QUALITY } from "./config";
-import { evalItem, finalResult, SEV_LABEL } from "./aql";
+import { evalItem, SEV_LABEL } from "./aql";
+import { checkpoints, checkState, finalResult, fmtNum, itemResult, readingsSummary, specOf, valuesOf, type CheckState } from "./checklist";
 import type { LocalInspection, LocalPhoto } from "./local-db";
 import type { Catalog, QcResult } from "./types";
 import { api, blobToDataURL, fmtDate, loadImg, resizeTo } from "./util";
@@ -20,6 +21,8 @@ const T = {
     signInsp: "Người kiểm", signAppr: "Người duyệt", page: "Trang", defPhotos: "Ảnh lỗi", aqlNote: "AQL: Cr 0 · Ma 2.5 · Mi 4.0 (mức kiểm tra II)",
     sev: { CR: "Nghiêm trọng (Cr)", MA: "Nặng (Ma)", MI: "Nhẹ (Mi)" }, cont: "tiếp", building: "Đang dựng báo cáo",
     res: { PASS: "ĐẠT", FAIL: "KHÔNG ĐẠT", PENDING: "CHỜ DUYỆT" },
+    checkpoints: "Mục kiểm", cpResult: "Kết quả", cpDetail: "Chi tiết (thực tế / chuẩn)", photosN: "ảnh", readings: "lần đo", max: "cao nhất", avg: "TB",
+    cp: { PASS: "Đạt", FAIL: "Không đạt", NA: "Không áp dụng", TODO: "Chưa kiểm" },
   },
   en: {
     title: "FINAL INSPECTION REPORT", customer: "Customer", order: "Order No", pi: "PI No", date: "Inspection date", inspector: "Inspector",
@@ -29,6 +32,8 @@ const T = {
     signInsp: "Inspected by", signAppr: "Approved by", page: "Page", defPhotos: "Defect photos", aqlNote: "AQL: Critical 0 · Major 2.5 · Minor 4.0 (General level II)",
     sev: { CR: "Critical", MA: "Major", MI: "Minor" }, cont: "cont.", building: "Đang dựng báo cáo EN",
     res: { PASS: "PASS", FAIL: "FAIL", PENDING: "PENDING" },
+    checkpoints: "Checkpoints", cpResult: "Result", cpDetail: "Details (actual / spec)", photosN: "photos", readings: "readings", max: "max", avg: "avg",
+    cp: { PASS: "Pass", FAIL: "Fail", NA: "N/A", TODO: "Not checked" },
   },
 } as const;
 
@@ -170,11 +175,12 @@ export async function buildReport(
     if (ensure(9)) thead();
     const a = evalItem(it);
     let x = M0;
-    const vals = [it.itemNo, it.supplierName, it.lotQty ?? "", a.sample, ...SEVS.map((s) => `${a.found[s]}/${a.allow[s]}`), resText(a.result)];
+    const ir = itemResult(it);
+    const vals = [it.itemNo, it.supplierName, it.lotQty ?? "", a.sample, ...SEVS.map((s) => `${a.found[s]}/${a.allow[s]}`), resText(ir)];
     vals.forEach((v, k) => {
       const c = cols[k];
       const over = k >= 4 && k <= 6 && a.found[SEVS[k - 4]] > a.allow[SEVS[k - 4]];
-      font(8.5, k === 0 || k === 7 || over, k === 7 ? resCol(a.result) : over ? C.bad : C.ink);
+      font(8.5, k === 0 || k === 7 || over, k === 7 ? resCol(ir) : over ? C.bad : C.ink);
       doc.text(first(String(v ?? ""), c.w - 3), c.left ? x + 2 : x + c.w / 2, y + 5.5, { align: c.left ? "left" : "center" });
       x += c.w;
     });
@@ -222,10 +228,11 @@ export async function buildReport(
     doc.text(`${L.item} ${n + 1}/${insp.items.length} · ${insp.customerCode} · ${insp.orderNo}`, M0, 8);
     font(14, true, C.white);
     doc.text(it.itemNo, M0, 15.5);
-    fill(resCol(a.result));
+    const ir = itemResult(it);
+    fill(resCol(ir));
     doc.roundedRect(W - M0 - 32, 5, 32, 10, 2, 2, "F");
     font(10, true, C.white);
-    doc.text(resText(a.result), W - M0 - 16, 11.6, { align: "center" });
+    doc.text(resText(ir), W - M0 - 16, 11.6, { align: "center" });
     y = 27;
 
     const facts: [string, unknown][] = [
@@ -254,6 +261,57 @@ export async function buildReport(
       doc.text(`${a.found[k]} / ${a.allow[k]}`, x + CW / 3 - 6, y + 8.3, { align: "right" });
     });
     y += 18;
+
+    // Bảng mục kiểm: kết quả + số đo thực tế / chuẩn.
+    const ip0 = photos.filter((p) => p.itemId === it.id);
+    const cpCol: Record<CheckState, RGB> = { PASS: C.good, FAIL: C.bad, NA: C.mute, TODO: C.mute };
+    font(11, true);
+    ensure(16);
+    doc.text(L.checkpoints, M0, y + 3);
+    y += 6;
+    fill(C.soft);
+    doc.rect(M0, y, CW, 7, "F");
+    font(8, true, C.mute);
+    doc.text(L.checkpoints, M0 + 2, y + 4.8);
+    doc.text(L.cpResult, M0 + 52, y + 4.8);
+    doc.text(L.cpDetail, M0 + 80, y + 4.8);
+    y += 7;
+    for (const g of checkpoints()) {
+      const st = checkState(it, g);
+      const m = g.measure;
+      const vals = valuesOf(it, g.k);
+      const spec = specOf(it, g.k);
+      let detail = "";
+      if (m?.kind === "slots") {
+        detail = g
+          .shots!.map(([vi, enName], i) => {
+            const sp = spec[i] != null ? ` / ${fmtNum(spec[i])}` : "";
+            return `${en ? enName : vi} ${fmtNum(vals[i])}${sp} ${m.units[i]}`;
+          })
+          .join("  ·  ");
+      } else if (m?.kind === "readings") {
+        const r = readingsSummary(vals);
+        detail = r
+          ? `${r.n} ${L.readings} · ${L.max} ${fmtNum(r.max)}${m.unit} · ${L.avg} ${fmtNum(r.avg)}${m.unit} (≤ ${m.max}${m.unit})`
+          : `≤ ${m.max}${m.unit}`;
+      } else {
+        const n = ip0.filter((p) => p.groupKey === g.k).length;
+        detail = n ? `${n} ${L.photosN}` : "";
+      }
+      const dl: string[] = doc.splitTextToSize(detail, CW - 82);
+      const h = Math.max(7, dl.length * 4 + 3);
+      ensure(h);
+      font(8.5, false);
+      doc.text(first(en ? g.en : g.vi, 48), M0 + 2, y + 4.8);
+      font(8.5, true, cpCol[st]);
+      doc.text(L.cp[st], M0 + 52, y + 4.8);
+      font(8.5, false, st === "FAIL" && m ? C.bad : C.ink);
+      doc.text(dl, M0 + 80, y + 4.8);
+      stroke(C.line);
+      doc.line(M0, y + h, M0 + CW, y + h);
+      y += h;
+    }
+    y += 6;
 
     if (it.noteVi) {
       font(9, false);
@@ -342,6 +400,11 @@ export async function buildReport(
           console.warn("img", e);
         }
         let cap = en ? p.labelEn || p.labelVi : p.labelVi;
+        // Ảnh đo: chú thích kèm con số đã nhập.
+        const pg = FINAL_GROUPS.find((x) => x.k === p.groupKey);
+        const pv = p.slot != null ? valuesOf(it, p.groupKey)[p.slot] : null;
+        if (pg?.measure && pv != null)
+          cap += ` · ${fmtNum(pv)}${pg.measure.kind === "slots" ? " " + pg.measure.units[p.slot!] : pg.measure.unit}`;
         if (b.def) {
           const df = it.defects.find((x) => x.id === p.defectId);
           if (df) cap = `${(en ? df.nameEn : df.nameVi) || df.nameVi || "?"} (${df.severity ? SEV_LABEL[df.severity] : "?"})`;

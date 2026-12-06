@@ -43,6 +43,22 @@ Còn lại của bước 2: thử trên iPhone thật, sửa theo góp ý của 
 
 Anh đã thử trên iPhone (05/12): **màn hình chụp ổn, nhanh**; còn nhiều chỗ khác cần sửa (anh sẽ gửi danh sách).
 
+## Bản thử "phiếu theo mục kiểm" (06/12/2026, máy nhà — CHƯA đẩy lên Vercel nếu chưa commit)
+
+Anh bảo làm thử, thiết kế lại UI/UX cho chuyên nghiệp, bỏ kiểu AppSheet. Đã làm và chạy thử trên máy (khổ iPhone, camera giả):
+- **Màn hình phiếu:** thẻ tóm tắt đơn (khách, số đơn, QC, SL, cảnh báo đóng gói <80%) + 3 ô thống kê; thông tin đơn sửa trong bảng riêng
+  (tự mở khi tạo phiếu); mỗi mã hàng có thanh tiến độ mục kiểm.
+- **Màn hình chi tiết mã hàng (mới, `ItemView.tsx`):** danh sách mục kiểm, mỗi mục có trạng thái ✓/✕/–, số đo tóm tắt (số lệch tô đỏ), số ảnh;
+  chạm mục → camera mở đúng mục; nút "Kiểm tiếp · [mục còn thiếu]"; "Đánh dấu các mục ảnh còn lại là Đạt".
+- **Chụp kèm nhập số:** kích thước carton/SP (chụp → bàn phím số riêng → OK → tấm sau; so chuẩn ± dung sai), độ ẩm (mỗi ảnh 1 số,
+  cao nhất/TB so ngưỡng). Mục chỉ có ảnh: Đạt/Không đạt/Không áp dụng; có ảnh mà bấm Tiếp → tự Đạt.
+- Dung sai mặc định trong `src/lib/qc/config.ts`: ±1 cm, cân nặng ±5%, độ ẩm ≤14% — sau này theo mẫu kiểm của khách.
+- Kết quả mã hàng = FAIL nếu vượt AQL **hoặc** có mục kiểm Không đạt (`src/lib/qc/checklist.ts`, dùng chung điện thoại/PDF/máy chủ).
+- PDF: mỗi mã hàng thêm bảng Mục kiểm (kết quả + thực tế/chuẩn), chú thích ảnh đo kèm con số.
+- Database: thêm cột `checklist` (JSON) ở `qc_inspection_items` — migration `20261206054834_item_checklist` đã chạy trên Supabase. Bản thử; khi chốt sẽ tách bảng.
+- Trang đăng nhập: "Ghi nhớ email trên máy này" (chỉ lưu email); ô nhập có name/autocomplete để iPhone gợi ý lưu mật khẩu vào Keychain.
+- Phiếu thử: `F261206-A23W` (TEST-KH / TEST-002) trên máy chủ.
+
 ## Hướng làm mới (đề xuất 05/12/2026 — anh đang suy nghĩ, CHƯA chốt, chưa sửa code)
 
 Bản hiện tại bê nguyên logic AppSheet (phiếu = nhóm ảnh + lỗi). Đề xuất chuyển sang **phiếu theo mục kiểm (checkpoint)**

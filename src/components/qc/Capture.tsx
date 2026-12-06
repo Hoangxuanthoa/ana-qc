@@ -1,30 +1,38 @@
 "use client";
 
-// Màn hình chụp — chuyển từ "Cap" trong bản mẫu, giữ nguyên cách dùng:
-// camera mở liên tục, bấm là chụp, ảnh vào nhóm đang chọn, không có bước
-// xác nhận. Nhóm có số tấm cố định thì đủ tấm tự sang nhóm sau. Nhóm "Lỗi":
-// chụp trước rồi chọn tên lỗi, +/− số lượng.
+// Màn hình chụp — camera mở liên tục, bấm là chụp, ảnh vào mục kiểm đang
+// chọn, không có bước xác nhận. Nhóm có số tấm cố định thì đủ tấm tự sang
+// nhóm sau. Mục có số đo (kích thước, độ ẩm): chụp xong bàn phím số hiện
+// ngay dưới camera, gõ số → OK → tấm tiếp theo; app tự so với chuẩn.
+// Mục chỉ có ảnh: chọn Đạt / Không đạt / Không áp dụng; bấm "Tiếp" khi đã có
+// ảnh mà chưa chọn thì tự tính là Đạt. Nhóm "Lỗi": chụp trước rồi chọn tên lỗi.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { thumbURL, useQc } from "./store";
-import { Sheet, groupDone, groupsOf } from "./common";
-import { DEFECT_GROUP, PHOTO_MAX, PHOTO_QUALITY, THUMB_MAX } from "@/lib/qc/config";
+import { Sheet, groupsOf } from "./common";
+import { DEFECT_GROUP, PHOTO_MAX, PHOTO_QUALITY, THUMB_MAX, type PhotoGroup } from "@/lib/qc/config";
 import { SEV_LABEL } from "@/lib/qc/aql";
+import { checkState, fmtNum, readingsSummary, specOf, valuesOf, withinTol } from "@/lib/qc/checklist";
 import type { LocalPhoto } from "@/lib/qc/local-db";
+import type { CheckStatus } from "@/lib/qc/types";
 import { fold, loadImg, resizeTo, uuid } from "@/lib/qc/util";
 
 type Shot = { blob: Blob; w: number; h: number; thumb: Blob };
 
-export function Capture({ itemId }: { itemId: string }) {
+export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: string }) {
   const { insp, photos, update, addPhoto, removePhoto, setCapture, openSheet, toast } = useQc();
   const G = groupsOf();
   const item = insp?.items.find((x) => x.id === itemId);
   const ph = photos.filter((p) => p.itemId === itemId);
 
   const [gi, setGi] = useState(() => {
-    const miss = G.findIndex((g) => !groupDone(g, ph.filter((p) => p.groupKey === g.k).length));
-    return miss < 0 ? 0 : miss;
+    if (startGroup === DEFECT_GROUP) return G.length;
+    const s = G.findIndex((g) => g.k === startGroup);
+    if (s >= 0) return s;
+    const todo = item ? G.findIndex((g) => checkState(item, g) === "TODO") : -1;
+    return todo < 0 ? 0 : todo;
   });
   const [defectId, setDefectId] = useState<string | null>(null);
+  const [entry, setEntry] = useState<number | null>(null); // đang nhập số cho tấm/lần đo nào
   const [camErr, setCamErr] = useState(false);
   const [torchCap, setTorchCap] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
@@ -68,18 +76,59 @@ export function Capture({ itemId }: { itemId: string }) {
 
   useEffect(() => {
     chipsRef.current?.querySelector(".chip.on")?.scrollIntoView({ inline: "center", block: "nearest" });
+    // Vào mục đo theo tấm: tấm nào đã chụp mà chưa có số thì mở bàn phím luôn.
+    const gr = G[gi];
+    if (item && gr?.measure?.kind === "slots") {
+      const v = valuesOf(item, gr.k);
+      const s = gr.shots!.findIndex((_, i) => v[i] == null && photos.some((p) => p.itemId === itemId && p.groupKey === gr.k && p.slot === i));
+      if (s >= 0) setEntry(s);
+    }
+    // Chỉ chạy khi đổi mục.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gi]);
 
   if (!insp || !item) return null;
+  const g: PhotoGroup | undefined = isDef ? undefined : G[gi];
+  const m = g?.measure;
+  const vals = g ? valuesOf(item, g.k) : [];
+  const spec = g ? specOf(item, g.k) : [];
 
   // Tấm tiếp theo còn trống trong nhóm có thứ tự.
   const nextSlot = (gIndex: number, list: LocalPhoto[]) => {
-    const g = G[gIndex];
-    if (!g.shots) return null;
-    const used = new Set(list.filter((p) => p.groupKey === g.k).map((p) => p.slot));
-    for (let i = 0; i < g.shots.length; i++) if (!used.has(i)) return i;
+    const gr = G[gIndex];
+    if (!gr.shots) return null;
+    const used = new Set(list.filter((p) => p.groupKey === gr.k).map((p) => p.slot));
+    for (let i = 0; i < gr.shots.length; i++) if (!used.has(i)) return i;
     return null;
   };
+  // Nhóm tự do: số thứ tự mới không trùng ảnh/lần đo đã có (kể cả khi đã xoá ảnh giữa chừng).
+  const nextFree = (gr: PhotoGroup, list: LocalPhoto[]) => {
+    const slots = list.filter((p) => p.groupKey === gr.k).map((p) => p.slot ?? -1);
+    return Math.max(slots.length ? Math.max(...slots) + 1 : 0, gr.measure?.kind === "readings" ? valuesOf(item!, gr.k).length : 0);
+  };
+
+  const patchItem = (fn: (x: NonNullable<typeof item>) => void) =>
+    update((d) => {
+      const x = d.items.find((y) => y.id === itemId);
+      if (x) fn(x);
+    });
+
+  const setCheck = (k: string, s: CheckStatus | null) =>
+    patchItem((x) => {
+      const c = { ...x.checks };
+      if (s) c[k] = s;
+      else delete c[k];
+      x.checks = c;
+    });
+
+  function goNext(from: number) {
+    const gr = G[from];
+    // Mục chỉ có ảnh, đã chụp mà chưa chọn kết quả → tính là Đạt.
+    if (gr && !gr.measure && !item!.checks?.[gr.k] && ph.some((p) => p.groupKey === gr.k)) setCheck(gr.k, "PASS");
+    setEntry(null);
+    setDefectId(null);
+    setGi(from + 1);
+  }
 
   async function addShot(shot: Shot) {
     const p: LocalPhoto = {
@@ -101,12 +150,13 @@ export function Capture({ itemId }: { itemId: string }) {
     };
     let openPickerFor: string | null = null;
     let advance = false;
+    let askValue: number | null = null;
     if (isDef) {
       let d = item!.defects.find((x) => x.id === defectId);
       if (!d) {
         d = { id: uuid(), defectTypeId: null, code: "", nameVi: "", nameEn: "", severity: null, qty: 1, noteVi: "" };
         const nd = d;
-        await update((draft) => void draft.items.find((x) => x.id === itemId)!.defects.push(nd));
+        await patchItem((x) => void x.defects.push(nd));
         setDefectId(d.id);
         openPickerFor = d.id;
       }
@@ -115,38 +165,63 @@ export function Capture({ itemId }: { itemId: string }) {
       p.labelVi = d.nameVi || "Lỗi";
       p.labelEn = d.nameEn || "Defect";
     } else {
-      const g = G[gi];
-      p.groupKey = g.k;
+      const gr = G[gi];
+      p.groupKey = gr.k;
       const s = nextSlot(gi, ph);
-      if (g.shots && s != null) {
+      if (gr.shots && s != null) {
         p.slot = s;
-        [p.labelVi, p.labelEn] = g.shots[s];
-        advance = nextSlot(gi, [...ph, p]) == null;
+        [p.labelVi, p.labelEn] = gr.shots[s];
+        if (gr.measure) askValue = s; // mục có số đo: hỏi số ngay sau khi chụp
+        else advance = nextSlot(gi, [...ph, p]) == null;
       } else {
-        const n = ph.filter((x) => x.groupKey === g.k).length + 1;
-        p.slot = n - 1;
-        p.labelVi = `${g.vi} ${n}`;
-        p.labelEn = `${g.en} ${n}`;
+        const n = nextFree(gr, ph);
+        p.slot = n;
+        p.labelVi = `${gr.vi} ${n + 1}`;
+        p.labelEn = `${gr.en} ${n + 1}`;
+        if (gr.measure?.kind === "readings") askValue = n;
       }
     }
     await addPhoto(p);
+    if (askValue != null) setEntry(askValue);
     if (openPickerFor) {
       const did = openPickerFor;
       openSheet((c) => <DefectPicker itemId={itemId} defectId={did} close={c} />);
     }
-    if (advance && gi < G.length - 1) {
-      const from = G[gi].vi;
-      const to = G[gi + 1].vi;
+    if (advance && gi < G.length) {
+      const from = gi;
       setTimeout(() => {
-        setGi((x) => x + 1);
-        toast(`Xong ${from} → ${to}`, 1400);
+        goNext(from);
+        if (G[from + 1]) toast(`Xong ${G[from].vi} → ${G[from + 1].vi}`, 1400);
       }, 450);
+    }
+  }
+
+  // Lưu số vừa nhập; mục kích thước đủ ảnh + đủ số thì tự sang mục sau.
+  async function saveValue(slot: number, v: number | null) {
+    if (!g) return;
+    const arr = [...vals];
+    while (arr.length <= slot) arr.push(null);
+    arr[slot] = v;
+    await patchItem((x) => void (x.measures = { ...x.measures, [g.k]: arr }));
+    setEntry(null);
+    if (m?.kind === "slots") {
+      const missing = g.shots!.findIndex((_, i) => arr[i] == null);
+      const photosDone = nextSlot(gi, ph) == null;
+      if (missing < 0 && photosDone) {
+        const from = gi;
+        setTimeout(() => {
+          goNext(from);
+          if (G[from + 1]) toast(`Xong ${G[from].vi} → ${G[from + 1].vi}`, 1400);
+        }, 250);
+      } else if (missing >= 0 && !ph.some((p) => p.groupKey === g.k && p.slot === missing) && photosDone) {
+        setEntry(missing); // đã đủ ảnh nhưng còn thiếu số → nhập tiếp
+      }
     }
   }
 
   async function shoot() {
     const v = videoRef.current;
-    if (busy.current) return;
+    if (busy.current || entry != null) return;
     if (!streamRef.current || !v || v.readyState < 2 || !v.videoWidth) return pickFiles(true);
     busy.current = true;
     setFlash((f) => f + 1);
@@ -190,20 +265,18 @@ export function Capture({ itemId }: { itemId: string }) {
 
   const d = item.defects.find((x) => x.id === defectId);
   const setQty = (delta: number) =>
-    update((draft) => {
-      const x = draft.items.find((i) => i.id === itemId)!.defects.find((y) => y.id === defectId);
-      if (x) x.qty = Math.max(1, x.qty + delta);
+    patchItem((x) => {
+      const y = x.defects.find((z) => z.id === defectId);
+      if (y) y.qty = Math.max(1, y.qty + delta);
     });
   async function deleteDefect() {
     if (!d || !confirm(`Xoá lỗi "${d.nameVi || "chưa chọn tên"}" và ảnh của nó?`)) return;
-    await update((draft) => {
-      const it = draft.items.find((i) => i.id === itemId)!;
-      it.defects = it.defects.filter((y) => y.id !== d.id);
-    });
+    await patchItem((x) => void (x.defects = x.defects.filter((y) => y.id !== d.id)));
     for (const p of ph.filter((p) => p.defectId === d.id)) await removePhoto(p);
     setDefectId(null);
   }
 
+  // Nhãn nổi trên camera: đang chụp tấm nào.
   let label: React.ReactNode;
   let list: LocalPhoto[];
   if (isDef) {
@@ -216,31 +289,41 @@ export function Capture({ itemId }: { itemId: string }) {
       "Chụp ảnh lỗi mới"
     );
     list = d ? ph.filter((p) => p.defectId === d.id) : [];
+  } else if (entry != null && m) {
+    // Đang nhập số: nhãn chỉ đúng tấm / lần đo đang nhập.
+    label = (
+      <>
+        {g!.vi} · {m.kind === "slots" ? g!.shots![entry][0] : `lần ${entry + 1}`}
+        <small>nhập số</small>
+      </>
+    );
+    list = ph.filter((p) => p.groupKey === g!.k);
   } else {
-    const g = G[gi];
     const s = nextSlot(gi, ph);
-    const n = ph.filter((p) => p.groupKey === g.k).length;
-    label = g.shots ? (
+    const n = ph.filter((p) => p.groupKey === g!.k).length;
+    label = g!.shots ? (
       s == null ? (
-        `${g.vi} · đủ ${g.shots.length} ảnh ✓`
+        `${g!.vi} · đủ ${g!.shots.length} ảnh ✓`
       ) : (
         <>
-          {g.vi} · {g.shots[s][0]}
+          {g!.vi} · {g!.shots[s][0]}
           <small>
-            {s + 1}/{g.shots.length}
+            {s + 1}/{g!.shots.length}
           </small>
         </>
       )
     ) : (
       <>
-        {g.vi}
+        {g!.vi}
         <small>ảnh {n + 1}</small>
       </>
     );
-    list = ph.filter((p) => p.groupKey === g.k);
+    list = ph.filter((p) => p.groupKey === g!.k);
   }
   const last = ph[ph.length - 1];
   const viewing = viewer ? ph.find((p) => p.id === viewer) : undefined;
+  const status = g ? checkState(item, g) : null;
+  const manual = g ? item.checks?.[g.k] : undefined;
 
   return (
     <div className="cap">
@@ -289,17 +372,15 @@ export function Capture({ itemId }: { itemId: string }) {
           >
             {ph.length > 0 && <span>{ph.length}</span>}
           </button>
-          <button className={`shut ${isDef ? "def" : ""}`} aria-label="Chụp" onClick={shoot}>
+          <button
+            className={`shut ${isDef ? "def" : ""}`}
+            aria-label="Chụp"
+            onClick={shoot}
+            style={entry != null ? { opacity: 0.35 } : undefined}
+          >
             <i />
           </button>
-          <button
-            className="nx"
-            onClick={() => {
-              if (isDef) return close();
-              setGi(gi + 1);
-              setDefectId(null);
-            }}
-          >
+          <button className="nx" onClick={() => (isDef ? close() : goNext(gi))}>
             {isDef ? "Xong" : "Tiếp ›"}
           </button>
         </div>
@@ -307,19 +388,24 @@ export function Capture({ itemId }: { itemId: string }) {
 
       <div className="panel">
         <div className="chips" ref={chipsRef}>
-          {G.map((g, i) => {
-            const n = ph.filter((p) => p.groupKey === g.k).length;
+          {G.map((gr, i) => {
+            const st = checkState(item, gr);
+            const n = ph.filter((p) => p.groupKey === gr.k).length;
             return (
               <button
-                key={g.k}
-                className={`chip ${i === gi ? "on" : ""} ${groupDone(g, n) ? "done" : ""}`}
+                key={gr.k}
+                className={`chip ${i === gi ? "on" : ""} ${st === "PASS" || st === "NA" ? "done" : ""}`}
+                style={st === "FAIL" ? { color: "#ff8c80" } : undefined}
                 onClick={() => {
                   setGi(i);
                   setDefectId(null);
+                  setEntry(null);
                 }}
               >
-                {g.vi}
-                <span className="n">{g.shots ? `${Math.min(n, g.shots.length)}/${g.shots.length}` : n}</span>
+                {gr.vi}
+                <span className="n">
+                  {st === "FAIL" ? "✕" : gr.shots ? `${Math.min(n, gr.shots.length)}/${gr.shots.length}` : n}
+                </span>
               </button>
             );
           })}
@@ -328,11 +414,88 @@ export function Capture({ itemId }: { itemId: string }) {
             onClick={() => {
               setGi(G.length);
               setDefectId(null);
+              setEntry(null);
             }}
           >
             Lỗi<span className="n">{item.defects.length}</span>
           </button>
         </div>
+
+        {/* Mục có số đo theo tấm: chip từng số, chạm để nhập / sửa. */}
+        {g && m?.kind === "slots" && entry == null && (
+          <div className="mchips">
+            {g.shots!.map(([vi], i) => {
+              const ok = withinTol(g, i, vals[i], spec[i]);
+              return (
+                <button key={vi} className={`mchip ${ok === true ? "ok" : ok === false ? "bad" : ""}`} onClick={() => setEntry(i)}>
+                  <small>
+                    {vi}
+                    {spec[i] != null && <span className="sp">chuẩn {fmtNum(spec[i])}</span>}
+                  </small>
+                  <b>{vals[i] != null ? fmtNum(vals[i]) : "—"}</b> <small style={{ display: "inline" }}>{m.units[i]}</small>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {/* Độ ẩm: các lần đo + cao nhất / trung bình. */}
+        {g && m?.kind === "readings" && entry == null && (
+          <>
+            <div className="mchips">
+              {vals.map((v, i) =>
+                v == null ? null : (
+                  <button key={i} className={`mchip ${v > m.max ? "bad" : "ok"}`} onClick={() => setEntry(i)}>
+                    <small>Lần {i + 1}</small>
+                    <b>{fmtNum(v)}</b> <small style={{ display: "inline" }}>{m.unit}</small>
+                  </button>
+                ),
+              )}
+              <button className="mchip" onClick={() => setEntry(Math.max(vals.length, nextFree(g, ph)))}>
+                <small>Nhập số</small>
+                <b>+</b>
+              </button>
+            </div>
+            <ReadingsSum values={vals} max={m.max} unit={m.unit} />
+          </>
+        )}
+        {g && entry != null && m && (
+          <Keypad
+            key={`${g.k}-${entry}`}
+            label={m.kind === "slots" ? `${g.vi} · ${g.shots![entry][0]}` : `${g.vi} · lần ${entry + 1}`}
+            hint={
+              m.kind === "slots"
+                ? spec[entry] != null
+                  ? `chuẩn ${fmtNum(spec[entry])} ±${m.tol[entry]}${m.tolPct?.[entry] ? "%" : " " + m.units[entry]}`
+                  : "chưa có thông số chuẩn"
+                : `ngưỡng ≤ ${m.max}${m.unit}`
+            }
+            unit={m.kind === "slots" ? m.units[entry] : m.unit}
+            initial={vals[entry] ?? null}
+            judge={(v) => (m.kind === "slots" ? withinTol(g, entry, v, spec[entry]) : v <= m.max)}
+            onOk={(v) => saveValue(entry, v)}
+            onSkip={() => setEntry(null)}
+          />
+        )}
+
+        {/* Kết quả mục kiểm. */}
+        {g && entry == null && (
+          <div className="ckseg">
+            {(m ? (["NA"] as const) : (["PASS", "FAIL", "NA"] as const)).map((s) => (
+              <button
+                key={s}
+                className={`${s} ${manual === s || (!m && !manual && status === s) ? "on" : ""}`}
+                onClick={() => setCheck(g.k, manual === s ? null : s)}
+              >
+                {s === "PASS" ? "Đạt" : s === "FAIL" ? "Không đạt" : "Không áp dụng"}
+              </button>
+            ))}
+            {m && (
+              <span style={{ alignSelf: "center", fontSize: 12, color: "#aaa", flex: 2 }}>
+                {status === "PASS" ? "✓ Đạt theo số đo" : status === "FAIL" ? "✕ Không đạt theo số đo" : "Tự chấm khi đủ số đo"}
+              </span>
+            )}
+          </div>
+        )}
 
         {isDef && (
           <div className="defarea">
@@ -379,22 +542,30 @@ export function Capture({ itemId }: { itemId: string }) {
           </div>
         )}
 
-        <div className="strip">
-          {list.length ? (
-            list.map((p) => (
-              <button
-                key={p.id}
-                className={`th ${p.synced ? "" : "up"}`}
-                style={{ backgroundImage: `url(${thumbURL(p)})` }}
-                onClick={() => setViewer(p.id)}
-              >
-                <small>{p.labelVi}</small>
-              </button>
-            ))
-          ) : (
-            <span className="hint">{isDef ? "Chụp ảnh lỗi trước, rồi chọn tên lỗi." : "Chưa có ảnh trong nhóm này."}</span>
-          )}
-        </div>
+        {entry == null && (
+          <div className="strip">
+            {list.length ? (
+              list.map((p) => (
+                <button
+                  key={p.id}
+                  className={`th ${p.synced ? "" : "up"}`}
+                  style={{ backgroundImage: `url(${thumbURL(p)})` }}
+                  onClick={() => setViewer(p.id)}
+                >
+                  <small>{p.labelVi}</small>
+                </button>
+              ))
+            ) : (
+              <span className="hint">
+                {isDef
+                  ? "Chụp ảnh lỗi trước, rồi chọn tên lỗi."
+                  : m
+                    ? "Chụp ảnh số đo, rồi gõ số. Hoặc chạm ô số để nhập không cần ảnh."
+                    : "Chưa có ảnh trong mục này."}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
       <input
@@ -412,12 +583,101 @@ export function Capture({ itemId }: { itemId: string }) {
           close={() => setViewer(null)}
           onDelete={async () => {
             await removePhoto(viewing);
-            const g = G.findIndex((x) => x.k === viewing.groupKey);
-            if (g >= 0) setGi(g);
+            // Ảnh độ ẩm: xoá ảnh thì bỏ luôn số đo của lần đó.
+            const vg = G.find((x) => x.k === viewing.groupKey);
+            if (vg?.measure?.kind === "readings" && viewing.slot != null) {
+              const k = vg.k;
+              const s = viewing.slot;
+              await patchItem((x) => {
+                const arr = [...(x.measures?.[k] ?? [])];
+                if (s < arr.length) arr[s] = null;
+                x.measures = { ...x.measures, [k]: arr };
+              });
+            }
+            const idx = G.findIndex((x) => x.k === viewing.groupKey);
+            if (idx >= 0) setGi(idx);
             setViewer(null);
           }}
         />
       )}
+    </div>
+  );
+}
+
+function ReadingsSum({ values, max, unit }: { values: (number | null)[]; max: number; unit: string }) {
+  const s = readingsSummary(values);
+  if (!s) return <div className="rdsum">Chụp máy đo độ ẩm rồi gõ số. Ngưỡng ≤ {max}{unit}.</div>;
+  return (
+    <div className="rdsum">
+      {s.n} lần đo · cao nhất{" "}
+      <b className={s.max > max ? "bad" : ""}>
+        {fmtNum(s.max)}
+        {unit}
+      </b>{" "}
+      · trung bình <b>{fmtNum(s.avg)}{unit}</b> · ngưỡng ≤ {max}
+      {unit}
+    </div>
+  );
+}
+
+// Bàn phím số riêng — to, không bật bàn phím iPhone (che camera, không có nút OK).
+function Keypad({
+  label,
+  hint,
+  unit,
+  initial,
+  judge,
+  onOk,
+  onSkip,
+}: {
+  label: string;
+  hint: string;
+  unit: string;
+  initial: number | null;
+  judge: (v: number) => boolean | null;
+  onOk: (v: number | null) => void;
+  onSkip: () => void;
+}) {
+  const [s, setS] = useState(initial != null ? fmtNum(initial) : "");
+  const press = (k: string) => {
+    if (k === "⌫") return setS((x) => x.slice(0, -1));
+    if (k === "." && s.includes(".")) return;
+    if (s.length >= 7) return;
+    setS((x) => (x === "" && k === "." ? "0." : x + k));
+  };
+  const v = s === "" || s === "0." ? null : Number(s);
+  const verdict = v == null ? null : judge(v);
+  return (
+    <div className="kp">
+      <div className="disp">
+        <span className="lb">
+          <b style={{ color: "#fff", fontSize: 14 }}>{label}</b>
+          <br />
+          {hint}
+        </span>
+        <span className="v" style={{ color: verdict === false ? "#ff8c80" : verdict === true ? "#6fe3a1" : "#fff" }}>
+          {s || "—"}
+        </span>
+        <span className="u">{unit}</span>
+      </div>
+      <div className="keys">
+        {["7", "8", "9", "⌫", "4", "5", "6"].map((k) => (
+          <button key={k} className={k === "⌫" ? "fn" : ""} onClick={() => press(k)}>
+            {k}
+          </button>
+        ))}
+        <button className="ok" onClick={() => onOk(v)}>
+          OK
+        </button>
+        {["1", "2", "3", ".", "0"].map((k) => (
+          <button key={k} onClick={() => press(k)}>
+            {k}
+          </button>
+        ))}
+        <button className="fn" style={{ gridColumn: "span 2" }} onClick={onSkip}>
+          Để sau
+        </button>
+      </div>
     </div>
   );
 }
