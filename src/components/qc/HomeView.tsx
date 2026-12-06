@@ -7,17 +7,69 @@ import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass } from "./common";
 import { Local, type LocalInspection } from "@/lib/qc/local-db";
 import { finalResult } from "@/lib/qc/checklist";
 import { fmtDate } from "@/lib/qc/util";
+import { serverList, type ServerSummary } from "@/lib/qc/pull";
+import type { QcResult } from "@/lib/qc/types";
 import { createClient } from "@/lib/supabase/client";
+
+type Row = {
+  id: string;
+  code: string;
+  customerCode: string;
+  orderNo: string;
+  inspectionDate: string;
+  inspectorIds: string[];
+  items: number;
+  status: "DRAFT" | "DONE";
+  result: QcResult | null;
+  remote: boolean; // chỉ có trên máy chủ, chưa tải về máy này
+  dirty: boolean; // có thay đổi chưa gửi
+  sort: number;
+};
 
 export function HomeView() {
   const { me, catalog, newInsp, openInsp, openSheet } = useQc();
-  const [list, setList] = useState<LocalInspection[] | null>(null);
+  const [local, setLocal] = useState<LocalInspection[] | null>(null);
+  const [hidden, setHidden] = useState<Set<string>>(new Set()); // phiếu đã xoá trên máy, chờ xoá trên máy chủ
+  const [server, setServer] = useState<ServerSummary[] | null>(null);
+  const [serverErr, setServerErr] = useState("");
+  const [opening, setOpening] = useState<string | null>(null);
 
   useEffect(() => {
-    Local.inspections(me.id).then(setList);
+    Local.inspections(me.id).then(setLocal);
+    Local.allInspections().then((all) => setHidden(new Set(all.filter((x) => x.deleted).map((x) => x.id))));
+    serverList()
+      .then(setServer)
+      .catch((e) => setServerErr(e instanceof Error ? e.message : String(e)));
   }, [me.id]);
 
   const userName = (id: string) => catalog.users.find((u) => u.id === id)?.fullName ?? "";
+  const localIds = new Set((local ?? []).map((i) => i.id));
+  const rows: Row[] = [
+    ...(local ?? []).map((i) => ({
+      id: i.id,
+      code: i.code,
+      customerCode: i.customerCode,
+      orderNo: i.orderNo,
+      inspectionDate: i.inspectionDate,
+      inspectorIds: i.inspectorIds,
+      items: i.items.length,
+      status: i.status,
+      result: finalResult(i),
+      remote: false,
+      dirty: i.dirty,
+      sort: i.updatedAt,
+    })),
+    ...(server ?? [])
+      .filter((s) => !localIds.has(s.id) && !hidden.has(s.id))
+      .map((s) => ({ ...s, remote: true, dirty: false, sort: Date.parse(s.updatedAt) })),
+  ].sort((a, b) => b.sort - a.sort);
+
+  async function open(r: Row) {
+    if (opening) return;
+    setOpening(r.id);
+    await openInsp(r.id);
+    setOpening(null);
+  }
 
   return (
     <>
@@ -34,29 +86,37 @@ export function HomeView() {
           Xin chào <b>{me.fullName}</b>
         </p>
         <SyncError />
-        {list === null ? null : list.length ? (
-          list.map((i) => {
-            const r = finalResult(i);
-            return (
-              <button key={i.id} className="li" onClick={() => openInsp(i.id)}>
-                <span className="grow">
-                  <span className="t">
-                    {i.customerCode || "—"} · {i.orderNo || "Chưa có số đơn"}
-                  </span>
-                  <br />
-                  <span className="muted">
-                    {i.code} · {fmtDate(i.inspectionDate)} · {i.items.length} mã hàng ·{" "}
-                    {i.inspectorIds.map(userName).filter(Boolean).join(", ")}
-                  </span>
+        {serverErr && <p className="syncerr">Chưa tải được danh sách phiếu trên máy chủ: {serverErr}</p>}
+        {local === null ? null : rows.length ? (
+          rows.map((r) => (
+            <button key={r.id} className="li" onClick={() => open(r)} style={r.remote ? { borderStyle: "dashed" } : undefined}>
+              <span className="grow">
+                <span className="t">
+                  {r.customerCode || "—"} · {r.orderNo || "Chưa có số đơn"}
                 </span>
-                {i.status === "DONE" ? (
-                  <span className={`badge ${badgeClass(r)}`}>{r ? RESULT_LABEL[r] : "—"}</span>
-                ) : (
-                  <span className="badge draft">Nháp</span>
+                <br />
+                <span className="muted">
+                  {r.code} · {fmtDate(r.inspectionDate)} · {r.items} mã hàng ·{" "}
+                  {r.inspectorIds.map(userName).filter(Boolean).join(", ")}
+                </span>
+                {(r.remote || r.dirty) && (
+                  <>
+                    <br />
+                    <span className="muted" style={{ color: r.dirty ? "var(--warn)" : "var(--pri)" }}>
+                      {opening === r.id ? "Đang tải về…" : r.remote ? "☁ Trên máy chủ — chạm để tải về" : "● Chưa gửi hết lên máy chủ"}
+                    </span>
+                  </>
                 )}
-              </button>
-            );
-          })
+              </span>
+              {r.status === "DONE" ? (
+                <span className={`badge ${badgeClass(r.result)}`}>{r.result ? RESULT_LABEL[r.result] : "—"}</span>
+              ) : (
+                <span className="badge draft">Nháp</span>
+              )}
+            </button>
+          ))
+        ) : server === null && !serverErr ? (
+          <div className="empty">Đang tải danh sách phiếu…</div>
         ) : (
           <div className="empty">
             Chưa có phiếu kiểm nào.

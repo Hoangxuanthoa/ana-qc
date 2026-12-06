@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { getPresignedUploadUrl } from "@/lib/storage/r2";
 import { isUuid, photoKey, reportKey } from "@/lib/storage/keys";
@@ -10,7 +11,7 @@ export const runtime = "nodejs";
 // Body: { inspectionId, kind: "photo", photoId } hoặc { inspectionId, kind: "report", lang: "vi"|"en" }
 // Trả về { url, key }. Điện thoại PUT file vào url (kèm đúng Content-Type),
 // rồi mới ghi dòng qc_photos / qc_reports với key này.
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -40,3 +41,5 @@ export async function POST(request: Request) {
   const url = await getPresignedUploadUrl({ key, contentType });
   return NextResponse.json({ url, key, contentType });
 }
+
+export const POST = withErrors("POST upload-url", handlePOST);

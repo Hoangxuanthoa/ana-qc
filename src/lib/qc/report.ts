@@ -8,7 +8,7 @@ import { evalItem, SEV_LABEL } from "./aql";
 import { checkpoints, checkState, finalResult, fmtNum, itemResult, readingsSummary, specOf, valuesOf, type CheckState } from "./checklist";
 import type { LocalInspection, LocalPhoto } from "./local-db";
 import type { Catalog, QcResult } from "./types";
-import { api, blobToDataURL, fmtDate, loadImg, resizeTo } from "./util";
+import { blobToDataURL, fmtDate, loadImg, resizeTo, timeoutSignal } from "./util";
 
 export type Lang = "vi" | "en";
 
@@ -61,8 +61,8 @@ async function photoBlob(p: LocalPhoto): Promise<Blob | null> {
   if (p.blob) return p.blob;
   if (!p.r2Key) return null;
   try {
-    const { url } = await api<{ url: string }>(`/api/file-url?key=${encodeURIComponent(p.r2Key)}`);
-    const r = await fetch(url);
+    // Qua máy chủ (đọc thẳng R2 sẽ bị trình duyệt chặn).
+    const r = await fetch(`/api/file?key=${encodeURIComponent(p.r2Key)}`, { signal: timeoutSignal(60000) });
     return r.ok ? await r.blob() : null;
   } catch {
     return null;

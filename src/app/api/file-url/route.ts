@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { getPresignedReadUrl } from "@/lib/storage/r2";
 import { isQcKey } from "@/lib/storage/keys";
@@ -7,7 +8,7 @@ export const runtime = "nodejs";
 
 // Cấp link xem/tải 1 file trên R2, hết hạn sau 1 giờ.
 // GET /api/file-url?key=qc/...&download=Ten-file.pdf
-export async function GET(request: Request) {
+async function handleGET(request: Request) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -23,3 +24,5 @@ export async function GET(request: Request) {
   const url = await getPresignedReadUrl({ key, downloadName: params.get("download") ?? undefined });
   return NextResponse.json({ url });
 }
+
+export const GET = withErrors("GET file-url", handleGET);

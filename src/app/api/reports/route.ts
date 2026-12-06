@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isQcKey, isUuid } from "@/lib/storage/keys";
@@ -6,7 +7,7 @@ import { isQcKey, isUuid } from "@/lib/storage/keys";
 export const runtime = "nodejs";
 
 // Ghi lại báo cáo PDF đã gửi lên R2 (mỗi phiếu 1 bản VI, 1 bản EN).
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -26,3 +27,5 @@ export async function POST(request: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+export const POST = withErrors("POST reports", handlePOST);

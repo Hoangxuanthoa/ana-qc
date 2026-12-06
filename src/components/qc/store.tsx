@@ -7,6 +7,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { Local, type LocalInspection, type LocalPhoto } from "@/lib/qc/local-db";
 import { Sync } from "@/lib/qc/sync";
 import { api, inspectionCode, today, uuid } from "@/lib/qc/util";
+import { pullInspection } from "@/lib/qc/pull";
 import type { Catalog, Me } from "@/lib/qc/types";
 
 export type View = "home" | "insp" | "item" | "finish";
@@ -44,12 +45,15 @@ export const useQc = () => {
 
 const EMPTY: Catalog = { users: [], customers: [], suppliers: [], defects: [] };
 
-// Ảnh nhỏ hiển thị: tạo object URL một lần cho mỗi ảnh.
+// Ảnh nhỏ hiển thị: tạo object URL một lần cho mỗi ảnh. Ảnh tải từ máy chủ
+// (không có file trên máy) thì dùng link xem có thời hạn.
 const urlCache = new Map<string, string>();
 export function thumbURL(p: LocalPhoto) {
+  const file = p.thumb ?? p.blob;
+  if (!file) return p.remoteUrl ?? "";
   let u = urlCache.get(p.id);
   if (!u) {
-    u = URL.createObjectURL(p.thumb ?? p.blob);
+    u = URL.createObjectURL(file);
     urlCache.set(p.id, u);
   }
   return u;
@@ -96,13 +100,38 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
     setInsp(i);
   };
 
-  const openInsp = useCallback(async (id: string) => {
-    const i = await Local.getInspection(id);
-    if (!i) return;
-    setCurrent(i);
-    setPhotos((await Local.photosOf(id)).filter((p) => !p.deleted));
-    setView("insp");
-  }, []);
+  const openInsp = useCallback(
+    async (id: string) => {
+      let i = await Local.getInspection(id);
+      if (!i) {
+        // Phiếu làm ở máy khác: tải về trước khi mở.
+        toast("Đang tải phiếu từ máy chủ…", 6000);
+        try {
+          i = await pullInspection(id, me.id);
+        } catch (e) {
+          toast(`Không tải được phiếu: ${e instanceof Error ? e.message : e}`, 4000);
+          return;
+        }
+        toast("Đã tải phiếu", 1200);
+        if (!i) return;
+      }
+      setCurrent(i);
+      setPhotos((await Local.photosOf(id)).filter((p) => !p.deleted));
+      setView("insp");
+      // Làm mới ở nền: bản mới sửa ở máy khác, link ảnh hết hạn.
+      if (navigator.onLine && !i.dirty) {
+        pullInspection(id, me.id)
+          .then(async (fresh) => {
+            const cur = inspRef.current;
+            if (!fresh || !cur || cur.id !== id || cur.dirty) return;
+            setCurrent(fresh);
+            setPhotos((await Local.photosOf(id)).filter((p) => !p.deleted));
+          })
+          .catch((e) => console.warn("pull", e));
+      }
+    },
+    [me.id, toast],
+  );
 
   const newInsp = useCallback(async () => {
     const now = Date.now();

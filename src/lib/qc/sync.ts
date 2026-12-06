@@ -3,11 +3,29 @@
 // → gửi ảnh mới (xin link R2, PUT ảnh thẳng lên R2, rồi ghi dòng qc_photos).
 // Lỗi giữa chừng thì giữ nguyên, 15 giây sau thử lại.
 import { Local, type LocalInspection, type LocalPhoto } from "./local-db";
-import { api, ApiError } from "./util";
+import { api, ApiError, isTimeout, timeoutSignal } from "./util";
 
-export type SyncState = { pending: number; running: boolean; error: string; online: boolean };
+export type SyncState = {
+  pending: number; // số việc còn chờ gửi (phiếu + ảnh)
+  pendingInsp: number;
+  pendingPhotos: number;
+  running: boolean;
+  error: string; // lỗi gần nhất (trống = không lỗi)
+  errorAt: number | null;
+  lastOk: number | null; // lần đồng bộ xong gần nhất
+  online: boolean;
+};
 
-let state: SyncState = { pending: 0, running: false, error: "", online: true };
+let state: SyncState = {
+  pending: 0,
+  pendingInsp: 0,
+  pendingPhotos: 0,
+  running: false,
+  error: "",
+  errorAt: null,
+  lastOk: null,
+  online: true,
+};
 const listeners = new Set<() => void>();
 const photoListeners = new Set<(p: LocalPhoto) => void>();
 let timer: ReturnType<typeof setTimeout> | undefined;
@@ -22,7 +40,7 @@ function set(patch: Partial<SyncState>) {
 // Phần dữ liệu phiếu gửi lên máy chủ (bỏ các cột chỉ dùng trên máy).
 function payload(i: LocalInspection) {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { ownerId, dirty, deleted, reports, ...rest } = i;
+  const { ownerId, dirty, deleted, reports, serverUpdatedAt, ...rest } = i;
   return rest;
 }
 
@@ -33,7 +51,15 @@ async function uploadPhoto(p: LocalPhoto) {
       method: "POST",
       json: { inspectionId: p.inspectionId, kind: "photo", photoId: p.id },
     });
-    const put = await fetch(url, { method: "PUT", body: p.blob, headers: { "Content-Type": "image/jpeg" } });
+    // Gửi thẳng lên kho R2; quá 2 phút thì huỷ để không kẹt cả hàng đợi.
+    const put = await fetch(url, {
+      method: "PUT",
+      body: p.blob,
+      headers: { "Content-Type": "image/jpeg" },
+      signal: timeoutSignal(120000),
+    }).catch((e) => {
+      throw new Error(`Gửi ảnh lên kho lỗi: ${isTimeout(e) ? "quá thời gian chờ" : e?.message || e}`);
+    });
     if (!put.ok) throw new Error(`Gửi ảnh lên kho lỗi (${put.status})`);
     p.r2Key = key;
     // Lưu key ngay: lần thử lại sẽ không gửi lại file.
@@ -68,8 +94,9 @@ async function run() {
     const insps = await Local.allInspections();
     const photos = await Local.allPhotos();
     const photoTodo = photos.filter((p) => (p.deleted && p.synced) || (!p.deleted && (!p.synced || p.metaDirty)));
-    let pending = insps.filter((i) => i.dirty || i.deleted).length + photoTodo.length;
-    set({ pending });
+    const pendingInsp = insps.filter((i) => i.dirty || i.deleted).length;
+    let pending = pendingInsp + photoTodo.length;
+    set({ pending, pendingInsp, pendingPhotos: photoTodo.length });
     if (!navigator.onLine) return;
     const done = () => set({ pending: (pending = Math.max(0, pending - 1)) });
 
@@ -81,19 +108,21 @@ async function run() {
 
     const failed = new Set<string>();
     for (const i of insps.filter((x) => x.dirty && !x.deleted)) {
+      let res: { updatedAt?: string };
       try {
-        await api(`/api/inspections/${i.id}`, { method: "PUT", json: payload(i) });
+        res = await api<{ updatedAt?: string }>(`/api/inspections/${i.id}`, { method: "PUT", json: payload(i) });
       } catch (e) {
         // Lỗi dữ liệu/quyền của riêng phiếu này: báo lỗi, các phiếu khác vẫn chạy.
         if (e instanceof ApiError && e.status >= 400 && e.status < 500 && e.status !== 401) {
           failed.add(i.id);
-          set({ error: `${i.code}: ${e.message}` });
+          set({ error: `${i.code}: ${e.message}`, errorAt: Date.now() });
           continue;
         }
         throw e;
       }
       const cur = await Local.getInspection(i.id);
-      if (cur && cur.updatedAt === i.updatedAt) await Local.putInspection({ ...cur, dirty: false });
+      if (cur && cur.updatedAt === i.updatedAt) await Local.putInspection({ ...cur, dirty: false, serverUpdatedAt: res.updatedAt });
+      else if (cur) await Local.putInspection({ ...cur, serverUpdatedAt: res.updatedAt });
       done();
     }
 
@@ -132,10 +161,10 @@ async function run() {
       }
       done();
     }
-    if (!failed.size) set({ error: "" });
+    if (!failed.size) set({ error: "", errorAt: null, lastOk: Date.now() });
   } catch (e) {
     console.warn("sync", e);
-    set({ error: e instanceof Error ? e.message : String(e) });
+    set({ error: e instanceof Error ? e.message : String(e), errorAt: Date.now() });
     retry = setTimeout(kick, 15000);
   } finally {
     set({ running: false });

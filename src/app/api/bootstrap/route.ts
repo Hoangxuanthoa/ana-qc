@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 
 // Danh mục cho điện thoại: người kiểm, khách hàng, NCC, thư viện lỗi.
 // Điện thoại lưu lại bản này để mất mạng vẫn chọn được.
-export async function GET() {
+async function handleGET() {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -31,3 +32,5 @@ export async function GET() {
     catalog: { users, customers, suppliers, defects },
   });
 }
+
+export const GET = withErrors("GET bootstrap", handleGET);

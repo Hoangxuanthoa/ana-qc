@@ -78,13 +78,32 @@ export class ApiError extends Error {
   }
 }
 
-export async function api<T = Record<string, unknown>>(path: string, init: RequestInit & { json?: unknown } = {}) {
-  const { json, ...rest } = init;
-  const res = await fetch(path, {
-    ...rest,
-    headers: json !== undefined ? { "Content-Type": "application/json", ...rest.headers } : rest.headers,
-    body: json !== undefined ? JSON.stringify(json) : rest.body,
-  });
+// Tín hiệu huỷ sau ms mili-giây (AbortSignal.timeout chỉ có từ iOS 16).
+export function timeoutSignal(ms: number): AbortSignal {
+  if (typeof AbortSignal.timeout === "function") return AbortSignal.timeout(ms);
+  const c = new AbortController();
+  setTimeout(() => c.abort(new DOMException("timeout", "TimeoutError")), ms);
+  return c.signal;
+}
+export const isTimeout = (e: unknown) => ["TimeoutError", "AbortError"].includes((e as Error)?.name);
+
+// Mặc định chờ tối đa 45 giây — mạng yếu thì báo lỗi rồi tự thử lại, không treo mãi.
+export async function api<T = Record<string, unknown>>(
+  path: string,
+  init: RequestInit & { json?: unknown; timeoutMs?: number } = {},
+) {
+  const { json, timeoutMs = 45000, ...rest } = init;
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      ...rest,
+      headers: json !== undefined ? { "Content-Type": "application/json", ...rest.headers } : rest.headers,
+      body: json !== undefined ? JSON.stringify(json) : rest.body,
+      signal: rest.signal ?? timeoutSignal(timeoutMs),
+    });
+  } catch (e) {
+    throw new ApiError(isTimeout(e) ? "Máy chủ không trả lời (quá thời gian chờ)" : "Không kết nối được máy chủ", 0);
+  }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const msg = res.status === 401 ? "Phiên đăng nhập đã hết, hãy đăng nhập lại" : body.error || `Lỗi máy chủ (${res.status})`;

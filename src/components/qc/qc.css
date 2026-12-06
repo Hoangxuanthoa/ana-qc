@@ -213,3 +213,5 @@ table.sum th:first-child,table.sum td:first-child{text-align:left}
 .ckseg button.on.NA{background:#ffffff40;color:#fff}
 .rdsum{padding:0 12px 8px;font-size:13px;color:#ccc}
 .rdsum b{color:#fff}.rdsum .bad{color:#ff8c80}
+.sync.err{background:#c2372b}
+button.sync{color:#fff;border:0}

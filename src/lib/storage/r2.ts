@@ -63,3 +63,9 @@ export async function getPresignedReadUrl(input: {
 export async function deleteFile(key: string): Promise<void> {
   await getClient().send(new DeleteObjectCommand({ Bucket: requiredEnv("R2_BUCKET_NAME"), Key: key }));
 }
+
+// Đọc nguyên file (để máy chủ chuyển ảnh cho điện thoại khi dựng PDF).
+export async function getFile(key: string) {
+  const r = await getClient().send(new GetObjectCommand({ Bucket: requiredEnv("R2_BUCKET_NAME"), Key: key }));
+  return { body: r.Body, contentType: r.ContentType ?? "application/octet-stream", length: r.ContentLength };
+}

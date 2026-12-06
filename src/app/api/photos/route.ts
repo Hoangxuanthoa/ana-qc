@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isQcKey, isUuid } from "@/lib/storage/keys";
@@ -10,7 +11,7 @@ const optStr = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v
 
 // Ghi thông tin 1 ảnh, SAU KHI điện thoại đã gửi file lên R2.
 // Gọi lại với cùng id thì chỉ cập nhật, không sinh bản trùng.
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -56,3 +57,5 @@ export async function POST(request: Request) {
   });
   return NextResponse.json({ ok: true });
 }
+
+export const POST = withErrors("POST photos", handlePOST);

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isUuid } from "@/lib/storage/keys";
@@ -7,7 +8,7 @@ import { deleteFile } from "@/lib/storage/r2";
 export const runtime = "nodejs";
 
 // Xoá 1 ảnh (dòng trong database và file trên R2).
-export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handleDELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
@@ -22,3 +23,5 @@ export async function DELETE(_request: Request, { params }: { params: Promise<{ 
   await deleteFile(photo.r2Key).catch(() => {});
   return NextResponse.json({ ok: true });
 }
+
+export const DELETE = withErrors("DELETE photos/[id]", handleDELETE);

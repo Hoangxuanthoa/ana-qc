@@ -9,6 +9,7 @@ export type LocalInspection = InspectionDraft & {
   dirty: boolean; // có thay đổi chưa gửi lên máy chủ
   deleted?: boolean; // đã xoá trên máy, chờ xoá trên máy chủ
   reports?: { vi?: string; en?: string }; // r2Key của PDF đã lưu
+  serverUpdatedAt?: string; // thời điểm bản trên máy chủ đổi lần cuối (để biết có bản mới từ máy khác)
 };
 
 export type LocalPhoto = {
@@ -20,8 +21,10 @@ export type LocalPhoto = {
   slot: number | null;
   labelVi: string;
   labelEn: string;
-  blob: Blob | null; // null khi đã giải phóng bộ nhớ (ảnh vẫn còn trên R2)
-  thumb: Blob;
+  blob: Blob | null; // null khi đã giải phóng bộ nhớ, hoặc ảnh tải từ máy chủ về (ảnh vẫn trên R2)
+  thumb: Blob | null; // null với ảnh tải từ máy chủ — hiển thị bằng remoteUrl
+  remoteUrl?: string; // link xem ảnh trên R2 (có thời hạn)
+  remoteExp?: number; // hết hạn lúc (ms)
   width: number;
   height: number;
   takenAt: number;

@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { withErrors } from "@/lib/api-errors";
 import { Prisma, type QcResult, type QcSeverity } from "@prisma/client";
 import { getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isUuid } from "@/lib/storage/keys";
-import { deleteFile } from "@/lib/storage/r2";
+import { deleteFile, getPresignedReadUrl } from "@/lib/storage/r2";
 import { evalItem } from "@/lib/qc/aql";
 import { autoResult, itemResult } from "@/lib/qc/checklist";
 import { FINAL_GROUPS } from "@/lib/qc/config";
@@ -11,6 +12,94 @@ import { FINAL_GROUPS } from "@/lib/qc/config";
 export const runtime = "nodejs";
 
 type Ctx = { params: Promise<{ id: string }> };
+
+// Cả phiếu như điện thoại cần để mở và làm tiếp (khi phiếu làm ở máy khác).
+// Ảnh không gửi kèm file — chỉ kèm link xem có thời hạn (2 giờ).
+async function handleGET(_request: Request, { params }: Ctx) {
+  const me = await getSessionUser();
+  if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const { id } = await params;
+  if (!isUuid(id)) return NextResponse.json({ error: "Sai mã phiếu." }, { status: 400 });
+  const access = await loadEditableInspection(me, id);
+  if (access === "missing") return NextResponse.json({ error: "Không tìm thấy phiếu." }, { status: 404 });
+  if (access === "forbidden") return NextResponse.json({ error: "Không có quyền." }, { status: 403 });
+
+  const i = await prisma.qcInspection.findUniqueOrThrow({
+    where: { id },
+    include: {
+      customer: true,
+      items: { orderBy: { seq: "asc" }, include: { defects: true, supplier: true } },
+      photos: true,
+      reports: true,
+    },
+  });
+  const expiresIn = 7200;
+  const photos = await Promise.all(
+    i.photos.map(async (p) => ({
+      id: p.id,
+      itemId: p.itemId,
+      defectId: p.defectId,
+      groupKey: p.groupKey,
+      slot: p.slot,
+      labelVi: p.labelVi ?? "",
+      labelEn: p.labelEn ?? "",
+      r2Key: p.r2Key,
+      width: p.width ?? 0,
+      height: p.height ?? 0,
+      takenAt: (p.takenAt ?? p.createdAt).getTime(),
+      url: await getPresignedReadUrl({ key: p.r2Key, expiresIn }),
+    })),
+  );
+  const cl = (v: unknown) => (v && typeof v === "object" ? (v as Record<string, Record<string, unknown>>) : {});
+
+  return NextResponse.json({
+    inspection: {
+      id: i.id,
+      code: i.code,
+      type: "FINAL",
+      status: i.status,
+      customerCode: i.customer?.code ?? "",
+      sales: i.customer?.sales ?? "",
+      orderNo: i.orderNo ?? "",
+      piNo: i.piNo ?? "",
+      inspectionDate: i.inspectionDate.toISOString().slice(0, 10),
+      inspectorIds: i.inspectorIds,
+      totalQty: i.totalQty,
+      packedPct: i.packedPct == null ? null : Number(i.packedPct),
+      resultOverride: i.resultOverride,
+      remarksVi: i.remarksVi ?? "",
+      createdById: i.createdById,
+      createdAt: i.createdAt.getTime(),
+      items: i.items.map((it) => ({
+        id: it.id,
+        itemNo: it.itemNo,
+        description: it.description ?? "",
+        lotQty: it.lotQty,
+        supplierName: it.supplier?.name ?? "",
+        cartonSize: it.cartonSize ?? "",
+        sampleCartons: it.sampleCartons,
+        noteVi: it.noteVi ?? "",
+        spec: cl(it.checklist).spec ?? {},
+        measures: cl(it.checklist).measures ?? {},
+        checks: cl(it.checklist).checks ?? {},
+        defects: it.defects.map((d) => ({
+          id: d.id,
+          defectTypeId: d.defectTypeId,
+          code: d.code ?? "",
+          nameVi: d.nameVi ?? "",
+          nameEn: d.nameEn ?? "",
+          severity: d.severity,
+          qty: d.qty,
+          noteVi: d.noteVi ?? "",
+        })),
+      })),
+      reports: Object.fromEntries(i.reports.map((r) => [r.lang.toLowerCase(), r.r2Key])),
+      updatedAt: i.updatedAt.toISOString(),
+    },
+    photos,
+    urlExpiresAt: Date.now() + (expiresIn - 300) * 1000,
+  });
+}
 
 const SEVERITIES = new Set(["CR", "MA", "MI"]);
 const RESULTS = new Set(["PASS", "FAIL", "PENDING"]);
@@ -38,7 +127,8 @@ const str = (v: unknown, max = 500) => (typeof v === "string" ? v.trim().slice(0
 const optStr = (v: unknown, max = 500) => str(v, max) || null;
 const optInt = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
-  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+  // Cột số nguyên của Postgres tối đa ~2,1 tỉ — chặn trước để số gõ nhầm không làm hỏng cả lượt lưu.
+  return Number.isFinite(n) ? Math.min(2_000_000_000, Math.max(0, Math.round(n))) : null;
 };
 const optNum = (v: unknown) => {
   const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Number(v) : NaN;
@@ -100,7 +190,11 @@ function parseBody(id: string, b: Record<string, unknown>) {
     inspectionDate: new Date(`${date}T00:00:00Z`),
     inspectorIds: Array.isArray(b.inspectorIds) ? (b.inspectorIds as unknown[]).filter(isUuid) : [],
     totalQty: optInt(b.totalQty),
-    packedPct: optNum(b.packedPct),
+    // Cột % đóng gói chỉ chứa tối đa 999.99 — giữ trong 0..100.
+    packedPct: (() => {
+      const p = optNum(b.packedPct);
+      return p == null ? null : Math.min(100, Math.max(0, Math.round(p * 100) / 100));
+    })(),
     resultOverride: RESULTS.has(b.resultOverride as string) ? (b.resultOverride as QcResult) : null,
     remarksVi: optStr(b.remarksVi, 5000),
     items,
@@ -109,7 +203,7 @@ function parseBody(id: string, b: Record<string, unknown>) {
 
 // Lưu cả phiếu một lần (ghi đè mã hàng và lỗi theo bản trên điện thoại).
 // Gọi lại nhiều lần với cùng dữ liệu không sinh bản trùng.
-export async function PUT(request: Request, { params }: Ctx) {
+async function handlePUT(request: Request, { params }: Ctx) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
@@ -236,11 +330,12 @@ export async function PUT(request: Request, { params }: Ctx) {
   }
 
   await Promise.allSettled(removedKeys.map((k) => deleteFile(k)));
-  return NextResponse.json({ ok: true, resultAuto });
+  const saved = await prisma.qcInspection.findUnique({ where: { id }, select: { updatedAt: true } });
+  return NextResponse.json({ ok: true, resultAuto, updatedAt: saved?.updatedAt.toISOString() });
 }
 
 // Xoá phiếu cùng toàn bộ ảnh và báo cáo trên R2.
-export async function DELETE(_request: Request, { params }: Ctx) {
+async function handleDELETE(_request: Request, { params }: Ctx) {
   const me = await getSessionUser();
   if (!me) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
@@ -258,3 +353,7 @@ export async function DELETE(_request: Request, { params }: Ctx) {
   await Promise.allSettled([...photos, ...reports].map((f) => deleteFile(f.r2Key)));
   return NextResponse.json({ ok: true });
 }
+
+export const GET = withErrors("GET inspections/[id]", handleGET);
+export const PUT = withErrors("PUT inspections/[id]", handlePUT);
+export const DELETE = withErrors("DELETE inspections/[id]", handleDELETE);

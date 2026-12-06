@@ -686,6 +686,8 @@ function PhotoViewer({ photo, close, onDelete }: { photo: LocalPhoto; close: () 
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
     const blob = photo.blob ?? photo.thumb;
+    // Ảnh tải từ máy chủ: không có file trên máy, xem bằng link có thời hạn.
+    if (!blob) return setUrl(photo.remoteUrl ?? null);
     const u = URL.createObjectURL(blob);
     setUrl(u);
     return () => URL.revokeObjectURL(u);
