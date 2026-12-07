@@ -121,3 +121,6 @@ Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh,
   (chụp đủ tấm theo thứ tự → tự Đạt; vẫn bấm được Đạt / Không đạt / Không áp dụng).
 - Code đo/so chuẩn/bảng PDF vẫn giữ — muốn bật lại (VD khách yêu cầu) chỉ cần đổi `MEASURE_INPUT` thành `true`.
 - Số đo đã nhập ở các phiếu thử cũ vẫn nằm trong database, chỉ không hiện nữa.
+- Cùng ngày: **bỏ số tấm cố định ở mọi mục** (`FIXED_SHOTS = false` trong `config.ts`). QC chụp thoải mái, thấy đủ bấm "Tiếp", sau rà lại xoá ảnh thừa.
+  Hết nhãn "Dài 1/4", "Mặt 2/4"; ảnh đặt tên theo mục + số thứ tự. Bật lại cờ là có lại chụp theo thứ tự.
+- Đang bàn với anh: nút "‹ Trước" trong màn hình chụp; nút xem ảnh bên trái nút chụp (hiện chỉ xem 1 ảnh vừa chụp).
