@@ -154,7 +154,7 @@ async function run() {
         }
         const cur = await Local.getPhoto(p.id);
         if (cur) {
-          const next = { ...cur, synced: true, r2Key: p.r2Key, metaDirty: cur.metaDirty && cur.labelVi !== p.labelVi };
+          const next = { ...cur, synced: true, r2Key: p.r2Key, metaDirty: cur.metaDirty && (cur.labelVi !== p.labelVi || cur.groupKey !== p.groupKey || cur.defectId !== p.defectId || cur.slot !== p.slot) };
           await Local.putPhoto(next);
           photoListeners.forEach((l) => l(next));
         }

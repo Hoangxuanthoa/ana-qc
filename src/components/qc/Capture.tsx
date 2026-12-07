@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { thumbURL, useQc } from "./store";
 import { Sheet, groupsOf } from "./common";
+import { Gallery, PhotoViewer } from "./Gallery";
 import { DEFECT_GROUP, PHOTO_MAX, PHOTO_QUALITY, THUMB_MAX, type PhotoGroup } from "@/lib/qc/config";
 import { SEV_LABEL } from "@/lib/qc/aql";
 import { checkState, fmtNum, readingsSummary, specOf, valuesOf, withinTol } from "@/lib/qc/checklist";
@@ -36,6 +37,7 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
   const [camErr, setCamErr] = useState(false);
   const [torchCap, setTorchCap] = useState(false);
   const [viewer, setViewer] = useState<string | null>(null);
+  const [gallery, setGallery] = useState(false);
   const [flash, setFlash] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -128,6 +130,14 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
     setEntry(null);
     setDefectId(null);
     setGi(from + 1);
+  }
+
+  // Quay lại mục trước (từ "Lỗi" về mục kiểm cuối).
+  function goPrev() {
+    if (gi <= 0) return;
+    setEntry(null);
+    setDefectId(null);
+    setGi(gi - 1);
   }
 
   async function addShot(shot: Shot) {
@@ -331,9 +341,6 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
         <video ref={videoRef} playsInline muted autoPlay />
         <div key={flash} className={`flash ${flash ? "go" : ""}`} />
         <div className="ctop">
-          <button className="ib" aria-label="Đóng" onClick={close}>
-            ✕
-          </button>
           <div className="ti">
             <b>{item.itemNo}</b>
             {insp.customerCode} · {insp.orderNo}
@@ -364,14 +371,21 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
             </div>
           </div>
         )}
+        {/* Anh em QC cầm máy tay trái: Xong / Trước / Tiếp xếp dọc bên trái, Tiếp
+            ở dưới cùng (ngón cái với dễ nhất). Bên phải nút chụp: ảnh vừa chụp,
+            chạm vào mở "Tất cả ảnh" để rà, xoá, chuyển mục. */}
         <div className="ctrl">
-          <button
-            className="last"
-            style={{ backgroundImage: last ? `url(${thumbURL(last)})` : undefined }}
-            onClick={() => last && setViewer(last.id)}
-          >
-            {ph.length > 0 && <span>{ph.length}</span>}
-          </button>
+          <div className="lcol">
+            <button className="nb" onClick={close}>
+              Xong
+            </button>
+            <button className="nb" onClick={goPrev} disabled={gi === 0}>
+              ‹ Trước
+            </button>
+            <button className="nb nx" onClick={() => goNext(gi)} disabled={isDef}>
+              Tiếp ›
+            </button>
+          </div>
           <button
             className={`shut ${isDef ? "def" : ""}`}
             aria-label="Chụp"
@@ -380,9 +394,16 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
           >
             <i />
           </button>
-          <button className="nx" onClick={() => (isDef ? close() : goNext(gi))}>
-            {isDef ? "Xong" : "Tiếp ›"}
-          </button>
+          <div className="rcol">
+            <button
+              className="last"
+              aria-label="Tất cả ảnh"
+              style={{ backgroundImage: last ? `url(${thumbURL(last)})` : undefined }}
+              onClick={() => setGallery(true)}
+            >
+              {ph.length > 0 && <span>{ph.length}</span>}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -578,28 +599,9 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
       />
 
       {viewing && (
-        <PhotoViewer
-          photo={viewing}
-          close={() => setViewer(null)}
-          onDelete={async () => {
-            await removePhoto(viewing);
-            // Ảnh độ ẩm: xoá ảnh thì bỏ luôn số đo của lần đó.
-            const vg = G.find((x) => x.k === viewing.groupKey);
-            if (vg?.measure?.kind === "readings" && viewing.slot != null) {
-              const k = vg.k;
-              const s = viewing.slot;
-              await patchItem((x) => {
-                const arr = [...(x.measures?.[k] ?? [])];
-                if (s < arr.length) arr[s] = null;
-                x.measures = { ...x.measures, [k]: arr };
-              });
-            }
-            const idx = G.findIndex((x) => x.k === viewing.groupKey);
-            if (idx >= 0) setGi(idx);
-            setViewer(null);
-          }}
-        />
+        <PhotoViewer list={list} id={viewing.id} itemId={itemId} onChange={setViewer} close={() => setViewer(null)} />
       )}
+      {gallery && <Gallery itemId={itemId} close={() => setGallery(false)} />}
     </div>
   );
 }
@@ -676,33 +678,6 @@ function Keypad({
         ))}
         <button className="fn" style={{ gridColumn: "span 2" }} onClick={onSkip}>
           Để sau
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function PhotoViewer({ photo, close, onDelete }: { photo: LocalPhoto; close: () => void; onDelete: () => void }) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    const blob = photo.blob ?? photo.thumb;
-    // Ảnh tải từ máy chủ: không có file trên máy, xem bằng link có thời hạn.
-    if (!blob) return setUrl(photo.remoteUrl ?? null);
-    const u = URL.createObjectURL(blob);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u);
-  }, [photo]);
-  return (
-    <div className="viewer">
-      <div className="vt">{photo.labelVi}</div>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      {url && <img src={url} alt="" />}
-      <div className="vb">
-        <button className="btn danger" onClick={onDelete}>
-          Xoá / chụp lại
-        </button>
-        <button className="btn ghost" onClick={close}>
-          Đóng
         </button>
       </div>
     </div>

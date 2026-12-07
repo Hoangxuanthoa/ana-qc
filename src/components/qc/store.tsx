@@ -28,6 +28,8 @@ type Store = {
   addPhoto: (p: LocalPhoto) => Promise<void>;
   removePhoto: (p: LocalPhoto) => Promise<void>;
   relabelPhotos: (match: (p: LocalPhoto) => boolean, labelVi: string, labelEn: string) => Promise<void>;
+  // Đổi thông tin 1 ảnh (chuyển mục, đổi tên) — ảnh đã gửi thì gửi lại thông tin.
+  patchPhoto: (id: string, patch: Partial<Pick<LocalPhoto, "groupKey" | "slot" | "labelVi" | "labelEn" | "defectId">>) => Promise<void>;
   toast: (msg: string, ms?: number) => void;
   openSheet: (render: (close: () => void) => ReactNode) => void;
   itemId: string | null; // mã hàng đang mở ở màn hình chi tiết
@@ -217,6 +219,18 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
     Sync.kick();
   }, []);
 
+  const patchPhoto = useCallback(
+    async (id: string, patch: Partial<Pick<LocalPhoto, "groupKey" | "slot" | "labelVi" | "labelEn" | "defectId">>) => {
+      const cur = await Local.getPhoto(id);
+      if (!cur || cur.deleted) return;
+      const n = { ...cur, ...patch, metaDirty: cur.synced || !!cur.r2Key || cur.metaDirty };
+      await Local.putPhoto(n);
+      setPhotos((list) => list.map((p) => (p.id === id ? { ...p, ...patch, metaDirty: n.metaDirty } : p)));
+      Sync.kick();
+    },
+    [],
+  );
+
   const openSheet = useCallback((render: (close: () => void) => ReactNode) => {
     const id = ++sheetSeq.current;
     setSheets((s) => [...s, { id, render }]);
@@ -238,6 +252,7 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
       addPhoto,
       removePhoto,
       relabelPhotos,
+      patchPhoto,
       toast,
       openSheet,
       itemId,
@@ -245,7 +260,7 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
       capture,
       setCapture,
     }),
-    [me, catalog, reloadCatalog, view, insp, photos, openInsp, newInsp, update, deleteInsp, addPhoto, removePhoto, relabelPhotos, toast, openSheet, itemId, openItem, capture],
+    [me, catalog, reloadCatalog, view, insp, photos, openInsp, newInsp, update, deleteInsp, addPhoto, removePhoto, relabelPhotos, patchPhoto, toast, openSheet, itemId, openItem, capture],
   );
 
   return (

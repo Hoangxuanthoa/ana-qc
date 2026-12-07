@@ -3,7 +3,9 @@
 // Chi tiết một mã hàng: thông tin + danh sách mục kiểm. Mỗi mục hiện trạng
 // thái (Đạt / Không đạt / Không áp dụng / chưa kiểm), số đo tóm tắt và số
 // ảnh. Chạm một mục là mở camera đúng mục đó.
+import { useState } from "react";
 import { useQc } from "./store";
+import { Gallery } from "./Gallery";
 import { RESULT_LABEL, SyncError, TopBar, badgeClass } from "./common";
 import { ItemSheet } from "./InspView";
 import { evalItem } from "@/lib/qc/aql";
@@ -16,6 +18,7 @@ const ICON: Record<CheckState, string> = { PASS: "✓", FAIL: "✕", NA: "–", 
 export function ItemView() {
   const { insp, itemId, photos, setView, openSheet, setCapture, update } = useQc();
   const item = insp?.items.find((x) => x.id === itemId);
+  const [gallery, setGallery] = useState(false);
   if (!insp || !item) return null;
   const it = item;
   const ph = photos.filter((p) => p.itemId === it.id);
@@ -125,6 +128,11 @@ export function ItemView() {
             <span className="ph">{ph.filter((p) => p.groupKey === DEFECT_GROUP).length || ""}</span>
           </button>
         </div>
+        {ph.length > 0 && (
+          <button className="btn ghost block" style={{ marginTop: 10 }} onClick={() => setGallery(true)}>
+            Rà ảnh · {ph.length} ảnh
+          </button>
+        )}
         {groups.some((g, i) => states[i] === "TODO" && !g.measure) && (
           <button className="linkbtn" style={{ marginTop: 8 }} onClick={markRestPass}>
             Đánh dấu các mục ảnh còn lại là Đạt
@@ -141,6 +149,7 @@ export function ItemView() {
           {firstTodo ? `Kiểm tiếp · ${firstTodo.vi}` : "Mở camera"}
         </button>
       </div>
+      {gallery && <Gallery itemId={it.id} close={() => setGallery(false)} />}
     </>
   );
 }
