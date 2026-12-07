@@ -55,7 +55,9 @@ export function Capture({ itemId, startGroup }: { itemId: string; startGroup?: s
       try {
         const s = await navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } },
+          // Xin độ phân giải cao nhất máy cho (iPhone camera sau 4032×3024, tỷ lệ 4:3);
+          // máy không đủ thì trình duyệt tự chọn mức gần nhất.
+          video: { facingMode: { ideal: "environment" }, width: { ideal: 4032 }, height: { ideal: 3024 }, aspectRatio: { ideal: 4 / 3 } },
         });
         if (stopped) return s.getTracks().forEach((t) => t.stop());
         streamRef.current = s;

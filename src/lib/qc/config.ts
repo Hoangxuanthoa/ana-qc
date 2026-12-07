@@ -3,8 +3,11 @@
 // null = chụp tự do bao nhiêu tấm cũng được ("min" = số tấm tối thiểu).
 
 export const COMPANY = "ARTEX NAM AN";
-export const PHOTO_MAX = 1600; // cạnh dài tối đa của ảnh lưu (px)
-export const PHOTO_QUALITY = 0.82;
+// Ảnh lưu lên kho = "ảnh gốc" mà khách mở từ link trong PDF, nên giữ nét.
+// 3200 px (~7,7 MP) chất lượng 85% ≈ 1,5–2,5 MB/ảnh. Không để to hơn: khi dựng
+// lại PDF, ảnh đi qua máy chủ Vercel — mỗi lần trả về tối đa ~4,5 MB.
+export const PHOTO_MAX = 3200; // cạnh dài tối đa của ảnh lưu (px)
+export const PHOTO_QUALITY = 0.85;
 export const THUMB_MAX = 240;
 export const PDF_PHOTO_MAX = 1100; // cạnh dài ảnh khi đưa vào PDF
 export const PDF_PHOTO_QUALITY = 0.72;
