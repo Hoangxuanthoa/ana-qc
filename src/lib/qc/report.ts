@@ -22,7 +22,7 @@ const T = {
     sev: { CR: "Nghiêm trọng (Cr)", MA: "Nặng (Ma)", MI: "Nhẹ (Mi)" }, cont: "tiếp", building: "Đang dựng báo cáo",
     res: { PASS: "ĐẠT", FAIL: "KHÔNG ĐẠT", PENDING: "CHỜ DUYỆT" },
     checkpoints: "Mục kiểm", cpResult: "Kết quả", cpDetail: "Chi tiết (thực tế / chuẩn)", photosN: "ảnh", readings: "lần đo", max: "cao nhất", avg: "TB",
-    cp: { PASS: "Đạt", FAIL: "Không đạt", NA: "Không áp dụng", TODO: "Chưa kiểm" },
+    cp: { PASS: "Đạt", FAIL: "Không đạt", NA: "Không áp dụng", TODO: "Chưa kiểm" }, clickHint: "Bấm vào ảnh để xem ảnh gốc",
   },
   en: {
     title: "FINAL INSPECTION REPORT", customer: "Customer", order: "Order No", pi: "PI No", date: "Inspection date", inspector: "Inspector",
@@ -33,7 +33,7 @@ const T = {
     sev: { CR: "Critical", MA: "Major", MI: "Minor" }, cont: "cont.", building: "Đang dựng báo cáo EN",
     res: { PASS: "PASS", FAIL: "FAIL", PENDING: "PENDING" },
     checkpoints: "Checkpoints", cpResult: "Result", cpDetail: "Details (actual / spec)", photosN: "photos", readings: "readings", max: "max", avg: "avg",
-    cp: { PASS: "Pass", FAIL: "Fail", NA: "N/A", TODO: "Not checked" },
+    cp: { PASS: "Pass", FAIL: "Fail", NA: "N/A", TODO: "Not checked" }, clickHint: "Click a photo to view full resolution",
   },
 } as const;
 
@@ -69,6 +69,20 @@ async function photoBlob(p: LocalPhoto): Promise<Blob | null> {
   }
 }
 
+// Link "xem ảnh gốc" của từng ảnh (/a/<mã>, khách không cần đăng nhập).
+// Mất mạng hoặc lỗi thì PDF vẫn dựng được, chỉ là ảnh không có link.
+async function photoLinks(inspectionId: string): Promise<Record<string, string>> {
+  try {
+    const r = await fetch(`/api/photos/links?inspectionId=${inspectionId}`, { signal: timeoutSignal(20000) });
+    if (!r.ok) return {};
+    const { links } = (await r.json()) as { links: Record<string, string> };
+    const base = location.origin;
+    return Object.fromEntries(Object.entries(links).map(([id, t]) => [id, `${base}/a/${t}`]));
+  } catch {
+    return {};
+  }
+}
+
 export async function buildReport(
   insp: LocalInspection,
   photos: LocalPhoto[],
@@ -80,6 +94,8 @@ export async function buildReport(
   const L = T[lang];
   const en = lang === "en";
   const fonts = await loadFonts();
+  const links = await photoLinks(insp.id);
+  let hinted = false;
   const doc: JsPDF = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.addFileToVFS("BVP-R.ttf", fonts.r);
   doc.addFont("BVP-R.ttf", "BVP", "normal");
@@ -372,6 +388,11 @@ export async function buildReport(
       ensure(8 + imgH + capH);
       font(10.5, true);
       doc.text(`${b.title} (${b.list.length})`, M0, y + 4);
+      if (!hinted && b.list.some((p) => links[p.id])) {
+        hinted = true;
+        font(7.5, false, C.mute);
+        doc.text(L.clickHint, W - M0, y + 4, { align: "right" });
+      }
       y += 7;
       for (let k = 0; k < b.list.length; k++) {
         const col = k % 3;
@@ -395,6 +416,7 @@ export async function buildReport(
             const s = Math.min(cellW / r.w, imgH / r.h);
             const iw = r.w * s, ih = r.h * s;
             doc.addImage(await blobToDataURL(r.blob), "JPEG", x + (cellW - iw) / 2, y + (imgH - ih) / 2, iw, ih, undefined, "NONE");
+            if (links[p.id]) doc.link(x, y, cellW, imgH, { url: links[p.id] });
           }
         } catch (e) {
           console.warn("img", e);

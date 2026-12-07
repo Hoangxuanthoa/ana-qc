@@ -238,6 +238,9 @@ model QcPhoto {
   height       Int?
   bytes        Int?
   takenAt      DateTime?
+  // Mã bí mật cho link "xem ảnh gốc" trong PDF gửi khách (/a/<mã>): khách
+  // không cần đăng nhập. Tạo khi dựng PDF; xoá mã (null) là link chết.
+  shareToken   String?           @unique
   createdAt    DateTime          @default(now())
 
   @@index([inspectionId])

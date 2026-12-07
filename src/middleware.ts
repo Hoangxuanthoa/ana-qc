@@ -7,7 +7,8 @@ export async function middleware(request: NextRequest) {
 
 export const config = {
   matcher: [
-    // Mọi trang trừ file nội bộ của Next.js và file tĩnh (ảnh, manifest).
-    "/((?!_next/static|_next/image|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+    // Mọi trang trừ file nội bộ của Next.js, file tĩnh (ảnh, manifest) và link
+    // xem ảnh gốc /a/<mã> trong PDF gửi khách (không cần đăng nhập).
+    "/((?!_next/static|_next/image|a/|favicon.ico|manifest.webmanifest|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
   ],
 };
