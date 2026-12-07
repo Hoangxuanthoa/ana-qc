@@ -13,6 +13,12 @@ export const PDF_PHOTO_QUALITY = 0.72;
 //   slots    — mỗi tấm trong "shots" có 1 số (Dài/Rộng/Cao/Cân nặng), so với thông số chuẩn ± dung sai.
 //   readings — đo nhiều lần (độ ẩm), mỗi ảnh 1 số; so giá trị lớn nhất với ngưỡng "max".
 // Dung sai/ngưỡng dưới đây là MẶC ĐỊNH; sau này chỉnh theo mẫu kiểm của từng khách.
+//
+// 07/12/2026: anh và các QC chốt — ở mỗi mục kiểm CHỈ CHỤP ẢNH, không gõ số
+// (cho nhanh). Nên tắt phần nhập số đo. Muốn bật lại (VD theo yêu cầu khách):
+// đổi MEASURE_INPUT thành true — toàn bộ phần đo, so chuẩn, bảng PDF vẫn còn.
+export const MEASURE_INPUT = false;
+const measure = (m: Measure) => (MEASURE_INPUT ? m : undefined);
 export type Measure =
   | { kind: "slots"; units: string[]; tol: number[]; tolPct?: boolean[] }
   | { kind: "readings"; unit: string; max: number };
@@ -39,7 +45,7 @@ export const FINAL_GROUPS: PhotoGroup[] = [
       ["Cân nặng", "Weight"],
     ],
     // Dài/Rộng/Cao ±1 cm, cân nặng ±5%.
-    measure: { kind: "slots", units: ["cm", "cm", "cm", "kg"], tol: [1, 1, 1, 5], tolPct: [false, false, false, true] },
+    measure: measure({ kind: "slots", units: ["cm", "cm", "cm", "kg"], tol: [1, 1, 1, 5], tolPct: [false, false, false, true] }),
   },
   { k: "carton_open", vi: "Thùng mở", en: "Opened carton", shots: null, min: 1 },
   { k: "stack", vi: "Xếp chồng", en: "Stacking", shots: null },
@@ -72,10 +78,10 @@ export const FINAL_GROUPS: PhotoGroup[] = [
       ["Rộng", "Width"],
       ["Cao", "Height"],
     ],
-    measure: { kind: "slots", units: ["cm", "cm", "cm"], tol: [1, 1, 1] },
+    measure: measure({ kind: "slots", units: ["cm", "cm", "cm"], tol: [1, 1, 1] }),
   },
   { k: "label", vi: "Nhãn", en: "Labels", shots: null },
-  { k: "moisture", vi: "Độ ẩm", en: "Moisture", shots: null, min: 1, measure: { kind: "readings", unit: "%", max: 14 } },
+  { k: "moisture", vi: "Độ ẩm", en: "Moisture", shots: null, min: 1, measure: measure({ kind: "readings", unit: "%", max: 14 }) },
   { k: "other", vi: "Khác", en: "Others", shots: null },
 ];
 

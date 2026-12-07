@@ -112,3 +112,12 @@ Code đồng bộ qua GitHub `Hoangxuanthoa/ana-qc`. **File `.env` KHÔNG lên G
 - Bí mật: Claude không tự nhập mật khẩu/khoá. Cách đã dùng: Claude thêm dòng trống vào `.env`, mở file trong VS Code, anh tự dán; Claude chỉ kiểm tra độ dài.
 - Trang biến môi trường của Vercel bị ẩn trong khung trình duyệt hẹp → dùng nút "Import .env" với một file tạm (`.env.vercel`, đã nằm trong `.gitignore`).
 - Commit dùng tên "Mr. Henry" giống ANA-RND.
+
+## 07/12/2026 (máy công ty) — Mục kiểm chỉ chụp ảnh, bỏ gõ số
+
+Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh, không gõ thông tin** cho nhanh.
+- Tắt nhập số đo ở Kích thước carton, Kích thước SP, Độ ẩm (`MEASURE_INPUT = false` trong `src/lib/qc/config.ts`).
+  Hết bàn phím số sau khi chụp, hết ô "Chuẩn" khi thêm mã hàng; 3 mục này giờ giống mục ảnh thường
+  (chụp đủ tấm theo thứ tự → tự Đạt; vẫn bấm được Đạt / Không đạt / Không áp dụng).
+- Code đo/so chuẩn/bảng PDF vẫn giữ — muốn bật lại (VD khách yêu cầu) chỉ cần đổi `MEASURE_INPUT` thành `true`.
+- Số đo đã nhập ở các phiếu thử cũ vẫn nằm trong database, chỉ không hiện nữa.
