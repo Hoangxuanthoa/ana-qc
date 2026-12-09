@@ -135,4 +135,12 @@ Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh,
   - Tạm chọn khi chưa có ý anh: giữ mã ADE (tên ADEO), FWCC (tên FWC); 7 mức lỗi theo đề xuất của em (L02 Cr, L04 Ma, L29 Mi, L35 Ma, L41 Ma, L42 Ma, L45 Ma). Còn thiếu: tên đầy đủ khách, địa chỉ NCC18/19/22.
   - Không ghi được vào Google Sheet cũ (tài khoản em dùng không có quyền sửa) → bản sao là 3 file CSV trong `data/`.
   - Chưa có màn hình sửa danh mục trong app; QC gõ khách/NCC mới vẫn tự thêm như cũ.
+- ĐỀ XUẤT 09/12, CHỜ ANH DUYỆT, CHƯA CODE: **màn hình Danh mục trong app** (giống AppSheet: Thư viện lỗi / List KH / List NCC, nhưng gọn hơn). Anh cần: QC chọn từ các danh mục này khi làm phiếu, và thêm mới được ngay trong từng mục.
+  - Thanh tab dưới ở màn hình chính: **Phiếu kiểm · Lỗi · Khách hàng · NCC** (ẩn khi đang trong phiếu / đang chụp).
+  - Mỗi danh sách: ô tìm không dấu trên cùng (theo mã hoặc tên), số lượng, nút **+ Thêm**. Mỗi dòng 1 hàng gọn: mã + tên (+ huy hiệu Cr/Ma/Mi cho lỗi, + sales cho khách, + tỉnh cho NCC). Lỗi có chip lọc theo nhóm.
+  - **Không đặt nút xoá trên từng dòng** như AppSheet (dễ bấm nhầm). Chạm dòng → bảng sửa trượt từ dưới lên; trong đó có **Lưu** và **Ngừng dùng** (ẩn khỏi danh sách chọn, phiếu cũ vẫn giữ tên). Chỉ xoá hẳn được khi chưa phiếu nào dùng.
+  - Trường: Khách = Mã (tự viết HOA, báo nếu trùng), Tên, Sales (chọn sales có sẵn hoặc gõ). NCC = Mã tự cấp (NCC23…), Tên, Tỉnh/địa chỉ. Lỗi = Mã tự cấp (L49…), Tên VI, **Tên EN bắt buộc** (PDF in tiếng Anh), Mức Cr/Ma/Mi (3 nút), Nhóm (chọn).
+  - Trong phiếu: ô chọn khách/NCC/lỗi giữ như cũ, gõ tên chưa có thì hiện "+ Thêm '…' vào danh mục" (lỗi mới thì mở bảng thêm lỗi để điền tên EN + mức).
+  - Cần mạng khi lưu danh mục (QC gần như luôn có mạng). Sửa xong máy khác tự cập nhật lần mở app sau.
+  - Chờ anh chốt: ai được thêm/sửa (em đề xuất: QC thêm & sửa được; Ngừng dùng/xoá chỉ quản lý). Mockup đã gửi anh 09/12.
 - Việc để sau: ảnh của phiếu tải từ máy chủ về đang hiện ô nhỏ bằng ảnh to (giờ ảnh ~2 MB) → nên gửi kèm ảnh nhỏ lên kho; nút khoá link ảnh của 1 phiếu.
