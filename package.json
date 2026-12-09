@@ -10,7 +10,7 @@
     "postinstall": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:studio": "prisma studio",
-    "db:seed": "node scripts/seed-defects.mjs",
+    "db:seed": "node --env-file=.env scripts/seed-catalog.mjs",
     "db:seed-users": "node scripts/seed-users.mjs"
   },
   "dependencies": {

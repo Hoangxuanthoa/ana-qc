@@ -30,3 +30,6 @@ prototype-test/cam.y4m
 prototype-test/basket.png
 prototype-test/*.pdf
 prototype-test/shot_*.png
+
+# danh mục thật (khách hàng, NCC) — không đưa lên GitHub
+/data/
