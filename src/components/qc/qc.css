@@ -241,3 +241,54 @@ table.sum th:first-child,table.sum td:first-child{text-align:left}
 .rdsum b{color:#fff}.rdsum .bad{color:#ff8c80}
 .sync.err{background:#c2372b}
 button.sync{color:#fff;border:0}
+
+/* ===== 09/12/2026: thanh tab dưới + Danh mục + lọc trang chủ ===== */
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:16;display:flex;background:#fff;border-top:1px solid var(--line);padding:4px 4px calc(var(--safe-b) + 4px);max-width:720px;margin:0 auto}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 0 4px;font-size:11.5px;font-weight:600;color:var(--mute);border-radius:10px}
+.tabbar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.tabbar button.on{color:var(--pri)}
+.tabbar button.on svg{stroke-width:2.2}
+.qc-root:has(.tabbar) .page{padding-bottom:calc(var(--safe-b) + 150px)}
+.qc-root:has(.tabbar) .dock{bottom:calc(var(--safe-b) + 58px);background:none;padding-bottom:10px}
+.top .addb{flex:none;min-height:36px;padding:0 12px;border-radius:10px;background:#fff;color:var(--pri);font-weight:700;font-size:14px}
+input.search{margin:0 0 10px;padding:10px 12px 10px 36px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236b6f6a' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='m20 20-3.5-3.5'/%3E%3C/svg%3E") 10px center/18px no-repeat}
+.filt{display:flex;gap:8px}
+.filt .search{flex:1}
+.fbtn{flex:none;height:44px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:14px;white-space:nowrap}
+.fbtn.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.fchips{display:flex;gap:6px;overflow-x:auto;margin:0 0 10px;scrollbar-width:none}
+.fchips::-webkit-scrollbar{display:none}
+.fchips button{flex:none;min-height:34px;padding:0 12px;border-radius:99px;border:1px solid var(--line);background:#fff;font-size:13px;font-weight:600;color:var(--mute);white-space:nowrap}
+.fchips button.on{background:var(--pri);border-color:var(--pri);color:#fff}
+.fchips button.new{border-color:#f0c77a;color:#8a5a00}
+.fchips button.new.on{background:#b7791f;border-color:#b7791f;color:#fff}
+.clist{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden}
+.clist.off{opacity:.65}
+.crow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 14px;min-height:56px}
+.crow+.crow{border-top:1px solid var(--line)}
+.crow:active{background:#f7f5f0}
+.crow .grow{flex:1;font-size:15px;line-height:1.3}
+.crow small{display:block;font-size:12.5px;color:var(--mute);margin-top:2px}
+.crow .cd{flex:none;width:46px;font:600 12px ui-monospace,Menlo,Consolas,monospace;color:var(--mute)}
+.crow .chev{font-size:22px;color:#bbb}
+.newp{display:inline-block;vertical-align:1px;font-size:10.5px;font-weight:800;padding:1px 6px;border-radius:6px;background:#fff3dc;color:#8a5a00;font-style:normal}
+.warnt{color:var(--warn);font-style:normal}
+.newbox{background:#fffaf0;border:1px solid #f0c77a;border-radius:12px;padding:8px 10px;font-size:13px;margin:0 0 12px}
+.dupe{background:#fffaf0;border:1px solid #f0c77a;border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:13px}
+.dupe b{display:block;margin:0 0 6px;color:#8a5a00}
+.dupe button{display:flex;justify-content:space-between;width:100%;text-align:left;padding:6px 0;font-size:14px}
+.dupe button span{color:var(--pri);font-weight:600;font-size:13px}
+.f .lbl{display:block;font-size:13px;color:var(--mute);margin:0 0 4px}
+div.f{margin:0 0 12px}
+.sevseg{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sevseg button{min-height:52px;border-radius:12px;border:1px solid var(--line);background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15}
+.sevseg button b{font-size:16px}
+.sevseg button small{font-size:11.5px;color:var(--mute)}
+.sevseg button.on.Cr{background:#2b0b08;border-color:#2b0b08;color:#fff}
+.sevseg button.on.Ma{background:var(--bad);border-color:var(--bad);color:#fff}
+.sevseg button.on.Mi{background:#b7791f;border-color:#b7791f;color:#fff}
+.sevseg button.on small{color:#fffc}
+.aqlf{background:#f7f5f0;border-radius:12px;padding:10px 12px}
+.aqlf .row{display:flex;gap:10px}
+.aqlf .spec3{grid-template-columns:repeat(3,1fr)}
+.aqlf select{padding:10px 8px}

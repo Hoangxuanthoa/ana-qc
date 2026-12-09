@@ -1,11 +1,11 @@
 import { NextResponse } from "next/server";
 import { withErrors } from "@/lib/api-errors";
 import { Prisma, type QcResult, type QcSeverity } from "@prisma/client";
-import { getSessionUser, loadEditableInspection } from "@/lib/auth";
+import { canManageCatalog, getSessionUser, loadEditableInspection } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isUuid } from "@/lib/storage/keys";
 import { deleteFile, getPresignedReadUrl } from "@/lib/storage/r2";
-import { evalItem } from "@/lib/qc/aql";
+import { COMPANY_AQL, evalItem, parseAql } from "@/lib/qc/aql";
 import { autoResult, itemResult } from "@/lib/qc/checklist";
 import { FINAL_GROUPS } from "@/lib/qc/config";
 
@@ -67,6 +67,7 @@ async function handleGET(_request: Request, { params }: Ctx) {
       totalQty: i.totalQty,
       packedPct: i.packedPct == null ? null : Number(i.packedPct),
       resultOverride: i.resultOverride,
+      aql: parseAql({ level: i.aqlLevel, cr: i.aqlCr, ma: i.aqlMa, mi: i.aqlMi }) ?? undefined,
       remarksVi: i.remarksVi ?? "",
       createdById: i.createdById,
       createdAt: i.createdAt.getTime(),
@@ -196,6 +197,7 @@ function parseBody(id: string, b: Record<string, unknown>) {
       return p == null ? null : Math.min(100, Math.max(0, Math.round(p * 100) / 100));
     })(),
     resultOverride: RESULTS.has(b.resultOverride as string) ? (b.resultOverride as QcResult) : null,
+    aql: parseAql(b.aql) ?? COMPANY_AQL,
     remarksVi: optStr(b.remarksVi, 5000),
     items,
   };
@@ -222,7 +224,7 @@ async function handlePUT(request: Request, { params }: Ctx) {
   if (data.customerCode) {
     const c = await prisma.qcCustomer.upsert({
       where: { code: data.customerCode },
-      create: { code: data.customerCode, name: data.customerCode, sales: data.sales || null },
+      create: { code: data.customerCode, name: data.customerCode, sales: data.sales || null, isNew: !canManageCatalog(me.role) },
       update: data.sales ? { sales: data.sales } : {},
     });
     customerId = c.id;
@@ -231,11 +233,11 @@ async function handlePUT(request: Request, { params }: Ctx) {
   for (const name of new Set(data.items.map((i) => i.supplierName).filter(Boolean))) {
     const found =
       (await prisma.qcSupplier.findFirst({ where: { name: { equals: name, mode: "insensitive" } } })) ??
-      (await prisma.qcSupplier.create({ data: { name } }));
+      (await prisma.qcSupplier.create({ data: { name, isNew: !canManageCatalog(me.role) } }));
     supplierIds.set(name, found.id);
   }
 
-  const resultAuto = autoResult(data.items);
+  const resultAuto = autoResult(data.items, data.aql);
   const removedKeys: string[] = [];
 
   try {
@@ -253,6 +255,10 @@ async function handlePUT(request: Request, { params }: Ctx) {
           packedPct: data.packedPct,
           resultAuto,
           resultOverride: data.resultOverride,
+          aqlLevel: data.aql.level,
+          aqlCr: data.aql.cr,
+          aqlMa: data.aql.ma,
+          aqlMi: data.aql.mi,
           remarksVi: data.remarksVi,
         };
         const prev = await tx.qcInspection.findUnique({ where: { id }, select: { completedAt: true } });
@@ -284,7 +290,7 @@ async function handlePUT(request: Request, { params }: Ctx) {
         await tx.qcInspectionItem.updateMany({ where: { inspectionId: id }, data: { seq: { increment: 10000 } } });
 
         for (const it of data.items) {
-          const a = evalItem(it);
+          const a = evalItem(it, data.aql);
           const row = {
             seq: it.seq,
             itemNo: it.itemNo,
@@ -301,7 +307,7 @@ async function handlePUT(request: Request, { params }: Ctx) {
             foundCr: a.found.CR,
             foundMa: a.found.MA,
             foundMi: a.found.MI,
-            result: itemResult(it),
+            result: itemResult(it, data.aql),
             checklist: { spec: it.spec, measures: it.measures, checks: it.checks },
           };
           await tx.qcInspectionItem.upsert({

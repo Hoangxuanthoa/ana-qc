@@ -50,6 +50,13 @@ model QcCustomer {
   code      String?  @unique
   name      String
   sales     String?
+  // Tiêu chuẩn AQL riêng của khách (trống = theo chuẩn công ty, xem lib/qc/aql.ts)
+  aqlLevel  String?
+  aqlCr     Float?
+  aqlMa     Float?
+  aqlMi     Float?
+  active    Boolean  @default(true) // false = ngừng dùng (ẩn khỏi danh sách chọn)
+  isNew     Boolean  @default(false) // QC thêm, quản lý chưa rà
   erpRef    String?
   createdAt DateTime @default(now())
 
@@ -64,6 +71,8 @@ model QcSupplier {
   code      String?  @unique
   name      String
   address   String?
+  active    Boolean  @default(true) // false = ngừng dùng (ẩn khỏi danh sách chọn)
+  isNew     Boolean  @default(false) // QC thêm, quản lý chưa rà
   erpRef    String?
   createdAt DateTime @default(now())
 
@@ -81,6 +90,7 @@ model QcDefectType {
   severity  QcSeverity
   groupName String?
   active    Boolean    @default(true)
+  isNew     Boolean    @default(false) // QC thêm, quản lý chưa rà
   erpRef    String?
   createdAt DateTime   @default(now())
 
@@ -112,6 +122,11 @@ model QcInspection {
   inspectorIds   String[]         @db.Uuid // QcUser.id của những người cùng kiểm
   totalQty       Int?
   packedPct      Decimal?         @db.Decimal(5, 2)
+  // Tiêu chuẩn AQL đã dùng cho phiếu (trống = phiếu cũ, tính theo chuẩn công ty)
+  aqlLevel       String?
+  aqlCr          Float?
+  aqlMa          Float?
+  aqlMi          Float?
   resultAuto     QcResult? // tính từ AQL các mã hàng
   resultOverride QcResult? // QC sửa tay; null = dùng kết quả tự động
   remarksVi      String?

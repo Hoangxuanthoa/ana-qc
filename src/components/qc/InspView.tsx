@@ -6,7 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQc } from "./store";
 import { RESULT_LABEL, Sheet, SyncError, TopBar, numOrNull, badgeClass } from "./common";
-import { evalItem } from "@/lib/qc/aql";
+import { COMPANY_AQL, aqlText, evalItem, sameAql, type AqlStd } from "@/lib/qc/aql";
+import { AqlField } from "./AqlField";
 import { checklistProgress, finalResult, itemResult } from "@/lib/qc/checklist";
 import { FINAL_GROUPS } from "@/lib/qc/config";
 import { fmtDate, uuid } from "@/lib/qc/util";
@@ -68,6 +69,9 @@ export function InspView() {
             <span>
               QC <b>{names.join(", ") || "—"}</b>
             </span>
+            <span>
+              AQL <b>{aqlText(i.aql ?? COMPANY_AQL)}</b>
+            </span>
             {i.totalQty != null && (
               <span>
                 SL đơn <b>{i.totalQty.toLocaleString("vi-VN")}</b>
@@ -99,7 +103,7 @@ export function InspView() {
           {r && i.items.length > 0 && <span className={`badge ${badgeClass(r)}`}>{RESULT_LABEL[r]}</span>}
         </div>
         {i.items.map((it, n) => {
-          const res = itemResult(it);
+          const res = itemResult(it, i.aql);
           const p = checklistProgress(it);
           const ph = photos.filter((x) => x.itemId === it.id).length;
           return (
@@ -121,7 +125,7 @@ export function InspView() {
                   {p.done}/{p.total} mục
                 </span>
                 <span>{ph} ảnh</span>
-                <span>Mẫu {evalItem(it).sample}</span>
+                <span>Mẫu {evalItem(it, i.aql).sample}</span>
               </div>
             </button>
           );
@@ -157,13 +161,20 @@ export function OrderSheet({ close }: { close: () => void }) {
     packedPct: insp?.packedPct?.toString() ?? "",
     inspectorIds: insp?.inspectorIds ?? [me.id],
   });
+  const custOf = (code: string) => catalog.customers.find((x) => x.code === code);
+  const [aql, setAql] = useState<AqlStd>(insp?.aql ?? custOf(insp?.customerCode ?? "")?.aql ?? COMPANY_AQL);
+  const [aqlTouched, setAqlTouched] = useState(false);
   if (!insp) return null;
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
+  const cust = custOf(f.customerCode.trim().toUpperCase());
+  const custAql = cust?.aql ?? COMPANY_AQL;
 
   function pickCustomer(v: string) {
     const code = v.toUpperCase();
-    const c = catalog.customers.find((x) => x.code === code);
+    const c = custOf(code.trim());
     setF({ ...f, customerCode: code, sales: c?.sales && !f.sales ? c.sales : f.sales });
+    // Chọn khách → AQL theo khách (trừ khi QC đã tự đổi AQL cho phiếu này).
+    if (!aqlTouched) setAql(c?.aql ?? COMPANY_AQL);
   }
 
   async function save() {
@@ -176,6 +187,7 @@ export function OrderSheet({ close }: { close: () => void }) {
       d.totalQty = numOrNull(f.totalQty);
       d.packedPct = numOrNull(f.packedPct);
       d.inspectorIds = f.inspectorIds;
+      d.aql = aql;
     });
     close();
   }
@@ -203,12 +215,19 @@ export function OrderSheet({ close }: { close: () => void }) {
             placeholder="VD: IKEA"
           />
           <datalist id="dlCust">
-            {catalog.customers.map((c) => (
-              <option key={c.id} value={c.code ?? c.name}>
-                {c.name !== c.code ? c.name : ""}
-              </option>
-            ))}
+            {catalog.customers
+              .filter((c) => c.active)
+              .map((c) => (
+                <option key={c.id} value={c.code ?? c.name}>
+                  {c.name !== c.code ? c.name : ""}
+                </option>
+              ))}
           </datalist>
+          {f.customerCode.trim() && !cust && (
+            <span className="muted" style={{ display: "block", marginTop: 4 }}>
+              Khách mới — sẽ tự thêm vào danh mục khi lưu.
+            </span>
+          )}
         </label>
         <div className="row2">
           <label className="f">
@@ -224,6 +243,23 @@ export function OrderSheet({ close }: { close: () => void }) {
           <span>Sales</span>
           <input value={f.sales} onChange={set("sales")} />
         </label>
+      </div>
+      <div className="grp">
+        <h3>Tiêu chuẩn AQL</h3>
+        <AqlField
+          value={aql}
+          onChange={(v) => {
+            setAql(v ?? COMPANY_AQL);
+            setAqlTouched(true);
+          }}
+          hint={
+            sameAql(aql, custAql)
+              ? cust?.aql
+                ? `Theo yêu cầu của khách ${cust.code}`
+                : "Chuẩn công ty"
+              : "Riêng cho phiếu này"
+          }
+        />
       </div>
       <div className="grp">
         <h3>Số lượng</h3>
@@ -332,7 +368,7 @@ export function ItemSheet({ id, close }: { id: string | null; close: () => void 
   );
   if (!insp) return null;
   const set = (key: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [key]: e.target.value });
-  const a = evalItem({ lotQty: numOrNull(f.lotQty), defects: existing?.defects ?? [] });
+  const a = evalItem({ lotQty: numOrNull(f.lotQty), defects: existing?.defects ?? [] }, insp?.aql);
 
   async function save() {
     if (!f.itemNo.trim()) return toast("Nhập mã hàng");
@@ -391,9 +427,13 @@ export function ItemSheet({ id, close }: { id: string | null; close: () => void 
           <span>Nhà cung cấp (chọn hoặc gõ tên mới)</span>
           <input list="dlNcc" value={f.supplierName} onChange={set("supplierName")} autoComplete="off" />
           <datalist id="dlNcc">
-            {catalog.suppliers.map((s) => (
-              <option key={s.id} value={s.name} />
-            ))}
+            {catalog.suppliers
+              .filter((s) => s.active)
+              .map((s) => (
+                <option key={s.id} value={s.name}>
+                  {[s.code, s.address].filter(Boolean).join(" · ")}
+                </option>
+              ))}
           </datalist>
         </label>
       </div>

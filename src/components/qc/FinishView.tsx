@@ -6,7 +6,7 @@ import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass, missingGroups } fro
 import { evalItem } from "@/lib/qc/aql";
 import { checkpoints, checkState, finalResult, itemResult } from "@/lib/qc/checklist";
 import { Local } from "@/lib/qc/local-db";
-import { buildReport, reportFileName, type Lang } from "@/lib/qc/report";
+import { buildReport, reportFileName } from "@/lib/qc/report";
 import { Sync } from "@/lib/qc/sync";
 import { api } from "@/lib/qc/util";
 import type { QcResult } from "@/lib/qc/types";
@@ -31,15 +31,17 @@ export function FinishView() {
     }))
     .filter((x) => x.m.length || x.und || x.todo.length);
 
-  async function makeReport(lang: Lang) {
+  // Một bản PDF duy nhất (nhãn tiếng Anh). Lưu trên máy chủ ở ô "en".
+  async function makeReport() {
+    const lang = "en";
     setBusy(true);
     try {
       setProg({ f: 0.02, t: "Đang chuẩn bị..." });
       if (i.status !== "DONE") await update((d) => void (d.status = "DONE"));
       const cur = (await Local.getInspection(i.id))!;
       const all = (await Local.photosOf(i.id)).filter((p) => !p.deleted);
-      const blob = await buildReport(cur, all, lang, catalog, (f, t) => setProg({ f, t }));
-      const name = reportFileName(cur, lang);
+      const blob = await buildReport(cur, all, catalog, (f, t) => setProg({ f, t }));
+      const name = reportFileName(cur);
       const file = new File([blob], name, { type: "application/pdf" });
       setProg({ f: 1, t: `Xong · ${fmtSize(blob.size)}` });
       openSheet((close) => <PdfSheet file={file} close={close} />);
@@ -103,8 +105,8 @@ export function FinishView() {
             </thead>
             <tbody>
               {i.items.map((it) => {
-                const a = evalItem(it);
-                const res = itemResult(it);
+                const a = evalItem(it, i.aql);
+                const res = itemResult(it, i.aql);
                 const nFail = checkpoints().filter((g) => checkState(it, g) === "FAIL").length;
                 return (
                   <tr key={it.id}>
@@ -181,16 +183,11 @@ export function FinishView() {
               <p className="muted">{prog.t}</p>
             </>
           )}
-          <div className="row2" style={{ marginTop: 10 }}>
-            <button className="btn" disabled={busy} onClick={() => makeReport("vi")}>
-              PDF tiếng Việt
-            </button>
-            <button className="btn" disabled={busy} onClick={() => makeReport("en")}>
-              PDF English
-            </button>
-          </div>
+          <button className="btn block" style={{ marginTop: 10 }} disabled={busy} onClick={makeReport}>
+            {busy ? "Đang tạo…" : "Tạo báo cáo PDF"}
+          </button>
           <p className="muted" style={{ margin: "8px 0 0" }}>
-            Bản English: tên lỗi và tiêu đề đã có tiếng Anh; mô tả, ghi chú, nhận xét tạm giữ tiếng Việt (chưa làm phần dịch).
+            Tiêu đề, mục kiểm, tên lỗi in tiếng Anh. Mô tả, ghi chú, nhận xét giữ nguyên tiếng Việt như QC gõ.
           </p>
         </div>
       </div>
@@ -202,8 +199,9 @@ export function FinishView() {
 function SavedReports() {
   const { insp, toast } = useQc();
   const reps = insp?.reports ?? {};
-  const langs = (["vi", "en"] as const).filter((l) => reps[l]);
-  if (!langs.length) return null;
+  // Bản mới lưu ở "en"; phiếu cũ có thể chỉ có bản "vi".
+  const key = reps.en ?? reps.vi;
+  if (!key) return null;
   async function open(key: string) {
     const w = window.open("", "_blank");
     try {
@@ -216,15 +214,11 @@ function SavedReports() {
     }
   }
   return (
-    <>
-      {langs.map((l) => (
-        <p key={l} style={{ margin: "4px 0" }}>
-          <a href="#" onClick={(e) => (e.preventDefault(), open(reps[l]!))}>
-            Mở báo cáo {l === "vi" ? "tiếng Việt" : "English"} đã lưu trên máy chủ
-          </a>
-        </p>
-      ))}
-    </>
+    <p style={{ margin: "4px 0" }}>
+      <a href="#" onClick={(e) => (e.preventDefault(), open(key))}>
+        Mở báo cáo đã lưu trên máy chủ
+      </a>
+    </p>
   );
 }
 

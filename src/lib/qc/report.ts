@@ -1,40 +1,27 @@
-// Tạo báo cáo PDF ngay trên điện thoại (jsPDF) — chuyển từ prototype/report.js,
-// giữ nguyên bố cục. Bản tiếng Anh: tên lỗi, nhóm ảnh, tiêu đề đã có sẵn tiếng
-// Anh; phần QC tự gõ (mô tả, ghi chú, nhận xét) tạm giữ tiếng Việt cho tới khi
-// làm phần dịch.
+// Tạo báo cáo PDF ngay trên điện thoại (jsPDF) — chuyển từ prototype/report.js.
+// Một bản duy nhất (anh chốt 09/12/2026): tiêu đề, nhãn, tên mục kiểm, tên lỗi
+// bằng tiếng Anh (lấy từ danh mục); phần QC tự gõ (mô tả, ghi chú, nhận xét)
+// giữ nguyên tiếng Việt — sau này làm tính năng dịch. Lỗi chưa có tên tiếng
+// Anh thì tạm in tên tiếng Việt.
 import type { jsPDF as JsPDF } from "jspdf";
 import { COMPANY, DEFECT_GROUP, FINAL_GROUPS, PDF_PHOTO_MAX, PDF_PHOTO_QUALITY } from "./config";
-import { evalItem, SEV_LABEL } from "./aql";
+import { COMPANY_AQL, aqlTextEn, evalItem, SEV_LABEL } from "./aql";
 import { checkpoints, checkState, finalResult, fmtNum, itemResult, readingsSummary, specOf, valuesOf, type CheckState } from "./checklist";
 import type { LocalInspection, LocalPhoto } from "./local-db";
 import type { Catalog, QcResult } from "./types";
 import { blobToDataURL, fmtDate, loadImg, resizeTo, timeoutSignal } from "./util";
 
-export type Lang = "vi" | "en";
-
-const T = {
-  vi: {
-    title: "BÁO CÁO KIỂM HÀNG FINAL", customer: "Khách hàng", order: "Số đơn", pi: "PI No", date: "Ngày kiểm", inspector: "Người kiểm",
-    total: "Tổng SL đơn", packed: "Đã đóng gói", sales: "Sales", reportId: "Mã báo cáo", summary: "Tổng hợp kết quả", item: "Mã hàng", supplier: "Nhà cung cấp",
-    lot: "SL lô", sample: "Mẫu", result: "Kết quả", remarks: "Nhận xét chung", none: "Không có", defects: "Danh sách lỗi", defect: "Lỗi", cls: "Mức",
-    qty: "SL", note: "Ghi chú", cartonSize: "KT carton", sampleCarton: "Thùng mở kiểm", desc: "Mô tả", allowed: "Lỗi tìm thấy / cho phép",
-    signInsp: "Người kiểm", signAppr: "Người duyệt", page: "Trang", defPhotos: "Ảnh lỗi", aqlNote: "AQL: Cr 0 · Ma 2.5 · Mi 4.0 (mức kiểm tra II)",
-    sev: { CR: "Nghiêm trọng (Cr)", MA: "Nặng (Ma)", MI: "Nhẹ (Mi)" }, cont: "tiếp", building: "Đang dựng báo cáo",
-    res: { PASS: "ĐẠT", FAIL: "KHÔNG ĐẠT", PENDING: "CHỜ DUYỆT" },
-    checkpoints: "Mục kiểm", cpResult: "Kết quả", cpDetail: "Chi tiết (thực tế / chuẩn)", photosN: "ảnh", readings: "lần đo", max: "cao nhất", avg: "TB",
-    cp: { PASS: "Đạt", FAIL: "Không đạt", NA: "Không áp dụng", TODO: "Chưa kiểm" }, clickHint: "Bấm vào ảnh để xem ảnh gốc",
-  },
-  en: {
+const L = {
     title: "FINAL INSPECTION REPORT", customer: "Customer", order: "Order No", pi: "PI No", date: "Inspection date", inspector: "Inspector",
     total: "Order quantity", packed: "Packed", sales: "Sales", reportId: "Report ID", summary: "Result summary", item: "Item no", supplier: "Supplier",
     lot: "Lot qty", sample: "Sample", result: "Result", remarks: "General remarks", none: "None", defects: "Defect list", defect: "Defect", cls: "Class",
     qty: "Qty", note: "Note", cartonSize: "Carton size", sampleCarton: "Cartons opened", desc: "Description", allowed: "Defects found / allowed",
-    signInsp: "Inspected by", signAppr: "Approved by", page: "Page", defPhotos: "Defect photos", aqlNote: "AQL: Critical 0 · Major 2.5 · Minor 4.0 (General level II)",
-    sev: { CR: "Critical", MA: "Major", MI: "Minor" }, cont: "cont.", building: "Đang dựng báo cáo EN",
+    signInsp: "Inspected by", signAppr: "Approved by", page: "Page", defPhotos: "Defect photos",
+    sev: { CR: "Critical", MA: "Major", MI: "Minor" }, cont: "cont.", building: "Đang dựng báo cáo",
     res: { PASS: "PASS", FAIL: "FAIL", PENDING: "PENDING" },
     checkpoints: "Checkpoints", cpResult: "Result", cpDetail: "Details (actual / spec)", photosN: "photos", readings: "readings", max: "max", avg: "avg",
     cp: { PASS: "Pass", FAIL: "Fail", NA: "N/A", TODO: "Not checked" }, clickHint: "Click a photo to view full resolution",
-  },
+    aqlStd: "Inspection standard",
 } as const;
 
 type RGB = [number, number, number];
@@ -86,13 +73,14 @@ async function photoLinks(inspectionId: string): Promise<Record<string, string>>
 export async function buildReport(
   insp: LocalInspection,
   photos: LocalPhoto[],
-  lang: Lang,
   catalog: Catalog,
   onProg: (f: number, t: string) => void = () => {},
 ): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
-  const L = T[lang];
-  const en = lang === "en";
+  const std = insp.aql ?? COMPANY_AQL;
+  // Tên lỗi tiếng Anh: lấy bản mới nhất trong danh mục (quản lý có thể vừa điền), thiếu thì tên tiếng Việt.
+  const defName = (df: { defectTypeId: string | null; nameEn: string; nameVi: string }) =>
+    catalog.defects.find((x) => x.id === df.defectTypeId)?.nameEn || df.nameEn || df.nameVi || "?";
   const fonts = await loadFonts();
   const links = await photoLinks(insp.id);
   let hinted = false;
@@ -189,9 +177,9 @@ export async function buildReport(
   const SEVS = ["CR", "MA", "MI"] as const;
   for (const it of insp.items) {
     if (ensure(9)) thead();
-    const a = evalItem(it);
+    const a = evalItem(it, std);
     let x = M0;
-    const ir = itemResult(it);
+    const ir = itemResult(it, std);
     const vals = [it.itemNo, it.supplierName, it.lotQty ?? "", a.sample, ...SEVS.map((s) => `${a.found[s]}/${a.allow[s]}`), resText(ir)];
     vals.forEach((v, k) => {
       const c = cols[k];
@@ -205,8 +193,10 @@ export async function buildReport(
     y += 8.5;
   }
   font(7.5, false, C.mute);
-  doc.text(`${L.allowed}. ${L.aqlNote}`, M0, y + 4.5);
-  y += 11;
+  doc.text(L.allowed, M0, y + 4.5);
+  font(7.5, true, C.ink);
+  doc.text(first(`${L.aqlStd}: ${aqlTextEn(std)}`, CW), M0, y + 9);
+  y += 15;
 
   font(12, true);
   ensure(20);
@@ -236,7 +226,7 @@ export async function buildReport(
   const cellW = (CW - 8) / 3, imgH = 46, capH = 6;
   for (let n = 0; n < insp.items.length; n++) {
     const it = insp.items[n];
-    const a = evalItem(it);
+    const a = evalItem(it, std);
     doc.addPage();
     fill(C.dark);
     doc.rect(0, 0, W, 20, "F");
@@ -244,7 +234,7 @@ export async function buildReport(
     doc.text(`${L.item} ${n + 1}/${insp.items.length} · ${insp.customerCode} · ${insp.orderNo}`, M0, 8);
     font(14, true, C.white);
     doc.text(it.itemNo, M0, 15.5);
-    const ir = itemResult(it);
+    const ir = itemResult(it, std);
     fill(resCol(ir));
     doc.roundedRect(W - M0 - 32, 5, 32, 10, 2, 2, "F");
     font(10, true, C.white);
@@ -302,7 +292,7 @@ export async function buildReport(
         detail = g
           .shots!.map(([vi, enName], i) => {
             const sp = spec[i] != null ? ` / ${fmtNum(spec[i])}` : "";
-            return `${en ? enName : vi} ${fmtNum(vals[i])}${sp} ${m.units[i]}`;
+            return `${enName || vi} ${fmtNum(vals[i])}${sp} ${m.units[i]}`;
           })
           .join("  ·  ");
       } else if (m?.kind === "readings") {
@@ -318,7 +308,7 @@ export async function buildReport(
       const h = Math.max(7, dl.length * 4 + 3);
       ensure(h);
       font(8.5, false);
-      doc.text(first(en ? g.en : g.vi, 48), M0 + 2, y + 4.8);
+      doc.text(first(g.en || g.vi, 48), M0 + 2, y + 4.8);
       font(8.5, true, cpCol[st]);
       doc.text(L.cp[st], M0 + 52, y + 4.8);
       font(8.5, false, st === "FAIL" && m ? C.bad : C.ink);
@@ -356,7 +346,7 @@ export async function buildReport(
       doc.text(L.note, M0 + 138, y + 4.8);
       y += 7;
       it.defects.forEach((df, k) => {
-        const name = (en ? df.nameEn : df.nameVi) || df.nameVi || "?";
+        const name = defName(df);
         const nl: string[] = doc.splitTextToSize(df.noteVi || "", CW - 140);
         const h = Math.max(7, nl.length * 4 + 3);
         ensure(h);
@@ -377,7 +367,7 @@ export async function buildReport(
 
     const ip = photos.filter((p) => p.itemId === it.id);
     const blocks = FINAL_GROUPS.map((g) => ({
-      title: en ? g.en : g.vi,
+      title: g.en || g.vi,
       def: false,
       list: ip.filter((p) => p.groupKey === g.k).sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || a.takenAt - b.takenAt),
     }))
@@ -421,7 +411,7 @@ export async function buildReport(
         } catch (e) {
           console.warn("img", e);
         }
-        let cap = en ? p.labelEn || p.labelVi : p.labelVi;
+        let cap = p.labelEn || p.labelVi;
         // Ảnh đo: chú thích kèm con số đã nhập.
         const pg = FINAL_GROUPS.find((x) => x.k === p.groupKey);
         const pv = p.slot != null ? valuesOf(it, p.groupKey)[p.slot] : null;
@@ -429,7 +419,7 @@ export async function buildReport(
           cap += ` · ${fmtNum(pv)}${pg.measure.kind === "slots" ? " " + pg.measure.units[p.slot!] : pg.measure.unit}`;
         if (b.def) {
           const df = it.defects.find((x) => x.id === p.defectId);
-          if (df) cap = `${(en ? df.nameEn : df.nameVi) || df.nameVi || "?"} (${df.severity ? SEV_LABEL[df.severity] : "?"})`;
+          if (df) cap = `${defName(df)} (${df.severity ? SEV_LABEL[df.severity] : "?"})`;
         }
         font(7.5, false, C.mute);
         doc.text(first(cap || "", cellW), x, y + imgH + 4);
@@ -452,6 +442,6 @@ export async function buildReport(
   return doc.output("blob");
 }
 
-export function reportFileName(insp: LocalInspection, lang: Lang) {
-  return `Final_${insp.customerCode || "KH"}_${insp.orderNo || insp.code}_${lang.toUpperCase()}.pdf`.replace(/[^\w.\-]+/g, "_");
+export function reportFileName(insp: LocalInspection) {
+  return `Final_${insp.customerCode || "KH"}_${insp.orderNo || insp.code}.pdf`.replace(/[^\w.\-]+/g, "_");
 }

@@ -152,3 +152,18 @@ Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh,
   - CHỐT 09/12: **AQL theo khách nằm trong danh mục khách hàng.** Trang sửa khách có mục "Tiêu chuẩn AQL": mặc định "Theo chuẩn công ty (II · 0 · 2.5 · 4.0)", hoặc đặt riêng (chọn từ giá trị chuẩn ISO). Tạo phiếu, chọn khách → AQL tự điền theo khách; QC vẫn đổi được cho riêng phiếu. Phiếu lưu tiêu chuẩn đã dùng (sửa AQL khách không đổi kết quả phiếu cũ). Chuẩn công ty đặt 1 chỗ. Cần thêm cột: qc_customers (mức, AQL Ma, AQL Mi; trống = theo chuẩn công ty), qc_inspections (mức, Cr, Ma, Mi đã dùng).
   - Còn để sau: ai duyệt phiếu "Chờ duyệt".
 - Việc để sau: ảnh của phiếu tải từ máy chủ về đang hiện ô nhỏ bằng ảnh to (giờ ảnh ~2 MB) → nên gửi kèm ảnh nhỏ lên kho; nút khoá link ảnh của 1 phiếu.
+
+## 09/12/2026 (máy công ty) — ĐÃ CODE đợt "Bắt đầu code"
+- **AQL chọn được theo phiếu** (`src/lib/qc/aql.ts`, bảng ISO 2859-1 đầy đủ: bảng I chữ mã + bảng II-A, đi theo mũi tên). Chuẩn công ty `COMPANY_AQL` = II · Cr 0 · Ma 2.5 · Mi 4.0 (đổi 1 chỗ đó). Cỡ mẫu mã hàng = cỡ mẫu lớn nhất của phương án Ma/Mi (khi mũi tên đổi cỡ mẫu), không vượt SL lô.
+  - Khác bảng cũ ở lô nhỏ: lô ≤ 8 giờ lấy mẫu 5 (cũ 2), lô 26–50 mẫu 13 (cũ 8) — đúng ISO.
+  - Thông tin đơn hàng có nhóm "Tiêu chuẩn AQL" (`AqlField.tsx`); chọn khách → tự điền AQL của khách. Thẻ phiếu hiện dòng AQL.
+  - Database: migration `20261209100000_catalog_aql` (đã chạy): cột aql* ở qc_inspections và qc_customers; active/isNew ở danh mục. Phiếu cũ không có AQL → tính theo chuẩn công ty, lần lưu sau ghi chuẩn vào.
+- **PDF 1 bản** nhãn tiếng Anh (`report.ts`); dòng "Inspection standard: ISO 2859-1, general level II…" in dưới bảng tổng hợp. Tên lỗi tiếng Anh lấy mới nhất từ danh mục, thiếu thì in tiếng Việt. Màn Hoàn tất còn 1 nút "Tạo báo cáo PDF" (lưu ở ô "en" của qc_reports; phiếu cũ chỉ có bản vi vẫn mở được).
+- **Thanh tab dưới** ở trang chủ: Phiếu kiểm (trang chủ) · Lỗi · Khách hàng · NCC (`HomeView.tsx`, `Catalog.tsx`). Nhớ tab khi quay lại từ phiếu.
+  - Danh mục: tìm theo từng từ không dấu; lỗi có chip lọc nhóm + chip "Mới"; mục ngừng dùng gom cuối danh sách. Chạm → bảng sửa; "+ Thêm". Mã NCC/mã lỗi máy chủ tự cấp. Gợi ý "Có thể trùng với" khi thêm. Tên EN của lỗi không bắt buộc.
+  - Quyền: QC thêm/sửa (gắn nhãn Mới); quản lý (MANAGER/ADMIN) lưu là bỏ nhãn Mới, Ngừng dùng / Dùng lại / Xoá hẳn (xoá chỉ khi chưa phiếu nào dùng). API: `/api/catalog/[kind]` (POST), `/api/catalog/[kind]/[id]` (PATCH, DELETE).
+  - Khách hàng: chạm → trang khách (tên, sales, AQL, số phiếu PASS/FAIL, danh sách phiếu) → "Sửa thông tin". Mã khách không sửa được sau khi tạo (phiếu khớp khách theo mã).
+  - Chọn tên lỗi khi chụp: chỉ hiện lỗi đang dùng, có nút "+ Thêm lỗi mới" (thêm xong tự chọn luôn).
+- **Trang chủ**: ô tìm (khách, số đơn, mã phiếu) + nút "Khách ▾" lọc theo khách (khách có phiếu gần đây lên đầu). Chưa làm chip Inline/Final/Loading (mới có Final).
+- Đã thử trên trình duyệt giả lập iPhone: các tab, tìm, gợi ý trùng, trang khách, bảng sửa, AQL trong thông tin đơn, lọc khách. **Chưa thử** (không được ghi dữ liệu thử vào database thật): bấm Lưu/Thêm danh mục thật, lưu phiếu với AQL mới, tạo PDF mới. Cần anh thử trên điện thoại.
+- Biết trước: đổi tên NCC thì phiếu nháp cũ còn giữ tên cũ trên máy, lần lưu sau sẽ tạo lại NCC tên cũ (hiếm, để sau).

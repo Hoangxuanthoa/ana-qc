@@ -1,17 +1,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { CatalogTab, type CatKind } from "./Catalog";
 import { useRouter } from "next/navigation";
 import { useQc } from "./store";
 import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass } from "./common";
 import { Local, type LocalInspection } from "@/lib/qc/local-db";
 import { finalResult } from "@/lib/qc/checklist";
-import { fmtDate } from "@/lib/qc/util";
+import { fmtDate, fold, matches } from "@/lib/qc/util";
 import { serverList, type ServerSummary } from "@/lib/qc/pull";
 import type { QcResult } from "@/lib/qc/types";
 import { createClient } from "@/lib/supabase/client";
 
-type Row = {
+export type InspRow = {
   id: string;
   code: string;
   customerCode: string;
@@ -26,25 +27,68 @@ type Row = {
   sort: number;
 };
 
+type Tab = "insp" | CatKind;
+const TAB_KEY = "anaqc.tab";
+const CUST_KEY = "anaqc.homeCustomer";
+
+// Trang chủ = tab Phiếu kiểm. Thanh dưới cùng: Phiếu kiểm · Lỗi · Khách hàng · NCC.
 export function HomeView() {
-  const { me, catalog, newInsp, openInsp, openSheet } = useQc();
+  const { me } = useQc();
+  const [tab, setTabState] = useState<Tab>("insp");
+  // Nhớ tab đang mở (khi quay lại từ phiếu kiểm).
+  useEffect(() => {
+    const t = sessionStorage.getItem(TAB_KEY) as Tab | null;
+    if (t) setTabState(t);
+  }, []);
+  const setTab = (t: Tab) => {
+    setTabState(t);
+    sessionStorage.setItem(TAB_KEY, t);
+    window.scrollTo(0, 0);
+  };
+  const rows = useInspRows(me.id);
+  return (
+    <>
+      {tab === "insp" ? <InspList data={rows} /> : <CatalogTab key={tab} kind={tab} rows={rows.rows} />}
+      <nav className="tabbar">
+        {(
+          [
+            ["insp", "Phiếu kiểm", "M9 5h6M9 3h6a1 1 0 0 1 1 1v1H8V4a1 1 0 0 1 1-1ZM6 5h2m8 0h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm3 9 2 2 4-4"],
+            ["defects", "Lỗi", "M12 4 3 20h18L12 4Zm0 6v4m0 3v.01"],
+            ["customers", "Khách hàng", "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm-7 8a7 7 0 0 1 14 0"],
+            ["suppliers", "NCC", "M3 21V10l6 3V10l6 3V6l6 3v12H3Zm4-4h2m4 0h2"],
+          ] as [Tab, string, string][]
+        ).map(([k, label, d]) => (
+          <button key={k} className={tab === k ? "on" : ""} onClick={() => setTab(k)}>
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d={d} />
+            </svg>
+            {label}
+          </button>
+        ))}
+      </nav>
+    </>
+  );
+}
+
+// Danh sách phiếu: phiếu trên máy + phiếu trên máy chủ chưa tải về.
+function useInspRows(meId: string) {
+  const { catalog } = useQc();
   const [local, setLocal] = useState<LocalInspection[] | null>(null);
   const [hidden, setHidden] = useState<Set<string>>(new Set()); // phiếu đã xoá trên máy, chờ xoá trên máy chủ
   const [server, setServer] = useState<ServerSummary[] | null>(null);
   const [serverErr, setServerErr] = useState("");
-  const [opening, setOpening] = useState<string | null>(null);
 
   useEffect(() => {
-    Local.inspections(me.id).then(setLocal);
+    Local.inspections(meId).then(setLocal);
     Local.allInspections().then((all) => setHidden(new Set(all.filter((x) => x.deleted).map((x) => x.id))));
     serverList()
       .then(setServer)
       .catch((e) => setServerErr(e instanceof Error ? e.message : String(e)));
-  }, [me.id]);
+  }, [meId]);
 
   const userName = (id: string) => catalog.users.find((u) => u.id === id)?.fullName ?? "";
   const localIds = new Set((local ?? []).map((i) => i.id));
-  const rows: Row[] = [
+  const rows: InspRow[] = [
     ...(local ?? []).map((i) => ({
       id: i.id,
       code: i.code,
@@ -63,8 +107,27 @@ export function HomeView() {
       .filter((s) => !localIds.has(s.id) && !hidden.has(s.id))
       .map((s) => ({ ...s, remote: true, dirty: false, sort: Date.parse(s.updatedAt) })),
   ].sort((a, b) => b.sort - a.sort);
+  return { rows, loaded: local !== null, server, serverErr, userName, catalog };
+}
 
-  async function open(r: Row) {
+function InspList({ data }: { data: ReturnType<typeof useInspRows> }) {
+  const { me, newInsp, openInsp, openSheet } = useQc();
+  const { rows: all, loaded, server, serverErr, userName } = data;
+  const [opening, setOpening] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [cust, setCustState] = useState<string | null>(null);
+  useEffect(() => setCustState(sessionStorage.getItem(CUST_KEY)), []);
+  const setCust = (c: string | null) => {
+    setCustState(c);
+    if (c) sessionStorage.setItem(CUST_KEY, c);
+    else sessionStorage.removeItem(CUST_KEY);
+  };
+  const s = fold(q.trim());
+  const rows = all.filter(
+    (r) => (!cust || r.customerCode === cust) && (!s || matches(`${r.customerCode} ${r.orderNo} ${r.code}`, s)),
+  );
+
+  async function open(r: InspRow) {
     if (opening) return;
     setOpening(r.id);
     await openInsp(r.id);
@@ -87,7 +150,25 @@ export function HomeView() {
         </p>
         <SyncError />
         {serverErr && <p className="syncerr">Chưa tải được danh sách phiếu trên máy chủ: {serverErr}</p>}
-        {local === null ? null : rows.length ? (
+        {all.length > 0 && (
+          <div className="filt">
+            <input className="search" placeholder="Tìm khách, số đơn, mã phiếu…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+            <button
+              className={`fbtn ${cust ? "on" : ""}`}
+              onClick={() =>
+                cust ? setCust(null) : openSheet((close) => <CustomerFilter rows={all} pick={(c) => (setCust(c), close())} close={close} />)
+              }
+            >
+              {cust ? `${cust} ✕` : "Khách ▾"}
+            </button>
+          </div>
+        )}
+        {(cust || s) && (
+          <p className="muted" style={{ margin: "0 2px 10px" }}>
+            {rows.length} phiếu{cust ? ` của khách ${cust}` : ""}{s ? ` khớp "${q.trim()}"` : ""}
+          </p>
+        )}
+        {!loaded ? null : rows.length ? (
           rows.map((r) => (
             <button key={r.id} className="li" onClick={() => open(r)} style={r.remote ? { borderStyle: "dashed" } : undefined}>
               <span className="grow">
@@ -115,6 +196,8 @@ export function HomeView() {
               )}
             </button>
           ))
+        ) : all.length ? (
+          <div className="empty">Không có phiếu nào khớp.</div>
         ) : server === null && !serverErr ? (
           <div className="empty">Đang tải danh sách phiếu…</div>
         ) : (
@@ -131,6 +214,41 @@ export function HomeView() {
         </button>
       </div>
     </>
+  );
+}
+
+// Chọn khách để lọc: khách kiểm gần đây lên đầu, rồi tới các khách khác.
+function CustomerFilter({ rows, pick, close }: { rows: InspRow[]; pick: (code: string) => void; close: () => void }) {
+  const { catalog } = useQc();
+  const [q, setQ] = useState("");
+  const count = new Map<string, number>();
+  const order: string[] = [];
+  for (const r of rows)
+    if (r.customerCode) {
+      if (!count.has(r.customerCode)) order.push(r.customerCode);
+      count.set(r.customerCode, (count.get(r.customerCode) ?? 0) + 1);
+    }
+  const codes = [...order, ...catalog.customers.filter((c) => c.active && c.code && !count.has(c.code)).map((c) => c.code!)];
+  const s = fold(q.trim());
+  const shown = codes.filter((c) => !s || matches(`${c} ${catalog.customers.find((x) => x.code === c)?.name ?? ""}`, s));
+  return (
+    <Sheet title="Lọc theo khách hàng" close={close}>
+      <input className="search" placeholder="Tìm mã khách…" value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" />
+      <div className="clist">
+        {shown.map((c) => {
+          const cat = catalog.customers.find((x) => x.code === c);
+          return (
+            <button key={c} className="crow" onClick={() => pick(c)}>
+              <span className="grow">
+                <b>{c}</b> {cat?.name && cat.name !== c && <span className="muted">{cat.name}</span>}
+                <small>{cat?.sales || ""}</small>
+              </span>
+              <span className="muted">{count.get(c) ? `${count.get(c)} phiếu` : "chưa có phiếu"}</span>
+            </button>
+          );
+        })}
+      </div>
+    </Sheet>
   );
 }
 

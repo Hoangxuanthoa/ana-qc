@@ -2,6 +2,8 @@
 // máy chủ (PUT /api/inspections/[id]). Mọi id do điện thoại sinh (uuid),
 // để gửi lại nhiều lần không bị trùng.
 
+import type { AqlStd } from "./aql";
+
 export type QcSeverity = "CR" | "MA" | "MI";
 export type QcResult = "PASS" | "FAIL" | "PENDING";
 
@@ -48,6 +50,7 @@ export type InspectionDraft = {
   totalQty: number | null;
   packedPct: number | null;
   resultOverride: QcResult | null; // null = tự động
+  aql?: AqlStd; // tiêu chuẩn AQL của phiếu; phiếu cũ không có = chuẩn công ty
   remarksVi: string;
   items: ItemDraft[];
   createdById: string;
@@ -55,12 +58,25 @@ export type InspectionDraft = {
   updatedAt: number;
 };
 
-// Danh mục tải về từ máy chủ (GET /api/bootstrap).
+// Danh mục tải về từ máy chủ (GET /api/bootstrap). Gồm cả mục đã ngừng dùng
+// (active = false) để màn hình Danh mục còn thấy; ô chọn trong phiếu thì lọc bỏ.
+// isNew = do QC thêm, quản lý chưa rà.
+type Flags = { active: boolean; isNew: boolean };
+export type CatCustomer = Flags & { id: string; code: string | null; name: string; sales: string | null; aql: AqlStd | null };
+export type CatSupplier = Flags & { id: string; code: string | null; name: string; address: string | null };
+export type CatDefect = Flags & {
+  id: string;
+  code: string;
+  nameVi: string;
+  nameEn: string;
+  severity: QcSeverity;
+  groupName: string | null;
+};
 export type Catalog = {
   users: { id: string; fullName: string; role: string }[];
-  customers: { id: string; code: string | null; name: string; sales: string | null }[];
-  suppliers: { id: string; name: string }[];
-  defects: { id: string; code: string; nameVi: string; nameEn: string; severity: QcSeverity; groupName: string | null }[];
+  customers: CatCustomer[];
+  suppliers: CatSupplier[];
+  defects: CatDefect[];
 };
 
 export type Me = { id: string; fullName: string; email: string; role: string };

@@ -38,6 +38,15 @@ export const fold = (t: string) =>
     .replace(/[̀-ͯ]/g, "")
     .replace(/đ/g, "d");
 
+// Tìm theo từng từ, không dấu: "ho dan" khớp "Hở đường đan".
+export const matches = (text: string, q: string) => {
+  const t = fold(text);
+  return fold(q)
+    .split(/\s+/)
+    .filter(Boolean)
+    .every((w) => t.includes(w));
+};
+
 export function loadImg(src: string): Promise<HTMLImageElement> {
   return new Promise((res, rej) => {
     const i = new Image();

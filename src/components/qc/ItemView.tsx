@@ -22,8 +22,8 @@ export function ItemView() {
   if (!insp || !item) return null;
   const it = item;
   const ph = photos.filter((p) => p.itemId === it.id);
-  const a = evalItem(it);
-  const res = itemResult(it);
+  const a = evalItem(it, insp.aql);
+  const res = itemResult(it, insp.aql);
   const groups = checkpoints();
   const states = groups.map((g) => checkState(it, g));
   const firstTodo = groups.find((_, i) => states[i] === "TODO");

@@ -1,7 +1,7 @@
 // Chấm điểm từng mục kiểm của một mã hàng, và kết quả chung.
 // Dùng chung cho điện thoại, PDF và máy chủ.
 import { FINAL_GROUPS, type PhotoGroup } from "./config";
-import { evalItem } from "./aql";
+import { evalItem, type AqlStd } from "./aql";
 import type { CheckStatus, ItemDraft, QcResult, QcSeverity } from "./types";
 
 // "TODO" = chưa kiểm xong (thiếu số đo, chưa chọn Đạt/Không đạt).
@@ -60,19 +60,19 @@ export function checklistProgress(item: ItemLike) {
 }
 
 // Kết quả mã hàng: không đạt AQL hoặc có mục kiểm Không đạt → FAIL.
-export function itemResult(item: ItemLike): QcResult | null {
-  const aql = evalItem(item).result;
+export function itemResult(item: ItemLike, std?: AqlStd): QcResult | null {
+  const aql = evalItem(item, std).result;
   if (checkpoints().some((g) => checkState(item, g) === "FAIL")) return "FAIL";
   return aql;
 }
 
-export function autoResult(items: ItemLike[]): QcResult | null {
+export function autoResult(items: ItemLike[], std?: AqlStd): QcResult | null {
   if (!items.length) return null;
-  return items.every((i) => itemResult(i) === "PASS") ? "PASS" : "FAIL";
+  return items.every((i) => itemResult(i, std) === "PASS") ? "PASS" : "FAIL";
 }
 
-export function finalResult(insp: { resultOverride: QcResult | null; items: ItemLike[] }): QcResult | null {
-  return insp.resultOverride ?? autoResult(insp.items);
+export function finalResult(insp: { resultOverride: QcResult | null; items: ItemLike[]; aql?: AqlStd }): QcResult | null {
+  return insp.resultOverride ?? autoResult(insp.items, insp.aql);
 }
 
 // Số hiển thị: bỏ số 0 thừa (52 thay vì 52.0).

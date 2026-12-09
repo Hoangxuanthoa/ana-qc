@@ -14,8 +14,9 @@ import { DEFECT_GROUP, PHOTO_MAX, PHOTO_QUALITY, THUMB_MAX, type PhotoGroup } fr
 import { SEV_LABEL } from "@/lib/qc/aql";
 import { checkState, fmtNum, readingsSummary, specOf, valuesOf, withinTol } from "@/lib/qc/checklist";
 import type { LocalPhoto } from "@/lib/qc/local-db";
-import type { CheckStatus } from "@/lib/qc/types";
-import { fold, loadImg, resizeTo, uuid } from "@/lib/qc/util";
+import type { CatDefect, CheckStatus } from "@/lib/qc/types";
+import { EditSheet } from "./Catalog";
+import { fold, loadImg, matches, resizeTo, uuid } from "@/lib/qc/util";
 
 type Shot = { blob: Blob; w: number; h: number; thumb: Blob };
 
@@ -689,7 +690,7 @@ function Keypad({
 const RECENT_KEY = "anaqc.recentDefects";
 
 export function DefectPicker({ itemId, defectId, close }: { itemId: string; defectId: string; close: () => void }) {
-  const { insp, catalog, update, relabelPhotos } = useQc();
+  const { insp, catalog, update, relabelPhotos, openSheet } = useQc();
   const d = insp?.items.find((x) => x.id === itemId)?.defects.find((x) => x.id === defectId);
   const [q, setQ] = useState("");
   const [note, setNote] = useState(d?.noteVi ?? "");
@@ -705,11 +706,11 @@ export function DefectPicker({ itemId, defectId, close }: { itemId: string; defe
     const r = recent.indexOf(code);
     return r < 0 ? 999 : r;
   };
-  const all = [...catalog.defects].sort((a, b) => rank(a.code) - rank(b.code));
+  const all = catalog.defects.filter((x) => x.active).sort((a, b) => rank(a.code) - rank(b.code));
   const s = fold(q);
-  const shown = s ? all.filter((x) => fold(`${x.nameVi} ${x.code} ${x.nameEn} ${x.groupName ?? ""}`).includes(s)) : all;
+  const shown = s.trim() ? all.filter((x) => matches(`${x.nameVi} ${x.code} ${x.nameEn} ${x.groupName ?? ""}`, s)) : all;
 
-  async function pick(x: (typeof all)[number]) {
+  async function pick(x: CatDefect) {
     await update((draft) => {
       const y = draft.items.find((i) => i.id === itemId)?.defects.find((z) => z.id === defectId);
       if (y) Object.assign(y, { defectTypeId: x.id, code: x.code, nameVi: x.nameVi, nameEn: x.nameEn, severity: x.severity, noteVi: note.trim() });
@@ -738,6 +739,15 @@ export function DefectPicker({ itemId, defectId, close }: { itemId: string; defe
         ))}
         {!shown.length && <p className="muted">Không tìm thấy lỗi nào.</p>}
       </div>
+      <button
+        className="btn sec block"
+        style={{ marginTop: 10 }}
+        onClick={() =>
+          openSheet((c) => <EditSheet kind="defects" prefill={q} close={c} onSaved={(x) => pick(x as CatDefect)} />)
+        }
+      >
+        + Thêm lỗi mới{q.trim() ? ` "${q.trim()}"` : ""}
+      </button>
       <label className="f" style={{ marginTop: 14 }}>
         <span>Ghi chú lỗi (tuỳ chọn)</span>
         <input value={note} onChange={(e) => setNote(e.target.value)} />

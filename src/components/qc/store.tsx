@@ -9,6 +9,7 @@ import { Sync } from "@/lib/qc/sync";
 import { api, inspectionCode, today, uuid } from "@/lib/qc/util";
 import { pullInspection } from "@/lib/qc/pull";
 import type { Catalog, Me } from "@/lib/qc/types";
+import { COMPANY_AQL } from "@/lib/qc/aql";
 
 export type View = "home" | "insp" | "item" | "finish";
 export type CaptureTarget = { itemId: string; group?: string };
@@ -151,6 +152,7 @@ export function QcProvider({ me, children }: { me: Me; children: ReactNode }) {
       totalQty: null,
       packedPct: null,
       resultOverride: null,
+      aql: COMPANY_AQL,
       remarksVi: "",
       items: [],
       createdById: me.id,
