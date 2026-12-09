@@ -142,5 +142,7 @@ Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh,
   - Trường: Khách = Mã (tự viết HOA, báo nếu trùng), Tên, Sales (chọn sales có sẵn hoặc gõ). NCC = Mã tự cấp (NCC23…), Tên, Tỉnh/địa chỉ. Lỗi = Mã tự cấp (L49…), Tên VI, **Tên EN bắt buộc** (PDF in tiếng Anh), Mức Cr/Ma/Mi (3 nút), Nhóm (chọn).
   - Trong phiếu: ô chọn khách/NCC/lỗi giữ như cũ, gõ tên chưa có thì hiện "+ Thêm '…' vào danh mục" (lỗi mới thì mở bảng thêm lỗi để điền tên EN + mức).
   - Cần mạng khi lưu danh mục (QC gần như luôn có mạng). Sửa xong máy khác tự cập nhật lần mở app sau.
+  - Anh chốt 09/12: **tab Phiếu kiểm luôn là trang chủ.**
+  - Hướng cho Inline/Loading sau này (đề xuất 09/12, mockup đã gửi): KHÔNG thêm tab mới. Một danh sách phiếu chung, chia theo ngày, mỗi phiếu có ô chữ màu I/F/L; chip lọc Tất cả / Inline / Final / Loading (app nhớ lựa chọn). Nút "+ Phiếu kiểm mới" mở bảng chọn loại (loại dùng gần nhất lên đầu; khi mới chỉ có Final thì bấm là tạo luôn). Mã phiếu theo loại: I…/F…/L…. Bên trong mỗi loại dùng chung màn hình chụp, chỉ khác bộ mục kiểm: Inline nhẹ hơn (NCC, % đã sản xuất, lỗi), Loading theo container (số cont, seal, mã hàng xếp, ảnh xếp hàng). Ô tìm trên trang chủ: theo khách, số đơn, số cont.
   - Chờ anh chốt: ai được thêm/sửa (em đề xuất: QC thêm & sửa được; Ngừng dùng/xoá chỉ quản lý). Mockup đã gửi anh 09/12.
 - Việc để sau: ảnh của phiếu tải từ máy chủ về đang hiện ô nhỏ bằng ảnh to (giờ ảnh ~2 MB) → nên gửi kèm ảnh nhỏ lên kho; nút khoá link ảnh của 1 phiếu.
