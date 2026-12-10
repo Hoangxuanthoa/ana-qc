@@ -167,3 +167,9 @@ Anh đã trao đổi với các QC: **ở mỗi mục kiểm chỉ chụp ảnh,
 - **Trang chủ**: ô tìm (khách, số đơn, mã phiếu) + nút "Khách ▾" lọc theo khách (khách có phiếu gần đây lên đầu). Chưa làm chip Inline/Final/Loading (mới có Final).
 - Đã thử trên trình duyệt giả lập iPhone: các tab, tìm, gợi ý trùng, trang khách, bảng sửa, AQL trong thông tin đơn, lọc khách. **Chưa thử** (không được ghi dữ liệu thử vào database thật): bấm Lưu/Thêm danh mục thật, lưu phiếu với AQL mới, tạo PDF mới. Cần anh thử trên điện thoại.
 - Biết trước: đổi tên NCC thì phiếu nháp cũ còn giữ tên cũ trên máy, lần lưu sau sẽ tạo lại NCC tên cũ (hiếm, để sau).
+
+## 10/12/2026 — anh thử trên iPhone, 4 điểm cần sửa (ĐỀ XUẤT, CHƯA CODE)
+1. Bảng trượt dài (VD Thông tin đơn hàng khi tạo phiếu mới) bị thanh trạng thái iPhone che mất tiêu đề + nút Đóng → giới hạn chiều cao sheet chừa vùng an toàn trên (`.sheet` max-height theo 100dvh − safe-top), áp dụng mọi sheet.
+2. Không thấy nút sửa mã hàng (đang là icon ✎ nhỏ góc trên) → thêm nút "Sửa" rõ trên thẻ mã hàng (giống nút Sửa ở thẻ phiếu).
+3. Muốn xem lại PDF phải bấm Hoàn tất lại → màn hình phiếu đã xuất có thẻ "Báo cáo PDF": Mở / Chia sẻ (bản đã lưu, không dựng lại); phiếu sửa sau lần xuất thì báo "đã sửa sau khi xuất — Tạo lại"; trang chủ hiện dấu PDF ở phiếu đã có báo cáo. Cần lưu thời điểm xuất để so với lần sửa.
+4. PDF trông không chuyên nghiệp → làm lại dạng biểu mẫu kẻ ô (mockup gửi anh 10/12): trang đầu bảng thông tin (ô nhãn nền xám), dòng tiêu chuẩn AQL, bảng tổng hợp, ô nhận xét + ký tên có khung; trang mã hàng: bảng thông tin + bảng lỗi kẻ ô; **bỏ bảng checkpoint riêng**, kết quả từng mục (PASS/FAIL + số đo) nằm trên thanh tiêu đề nhóm ảnh; mục Không áp dụng không ảnh thì không in.
