@@ -24,6 +24,7 @@ export type InspRow = {
   result: QcResult | null;
   remote: boolean; // chỉ có trên máy chủ, chưa tải về máy này
   dirty: boolean; // có thay đổi chưa gửi
+  pdf: boolean; // đã có báo cáo PDF lưu trên máy chủ
   sort: number;
 };
 
@@ -101,11 +102,12 @@ function useInspRows(meId: string) {
       result: finalResult(i),
       remote: false,
       dirty: i.dirty,
+      pdf: !!(i.reports?.en || i.reports?.vi),
       sort: i.updatedAt,
     })),
     ...(server ?? [])
       .filter((s) => !localIds.has(s.id) && !hidden.has(s.id))
-      .map((s) => ({ ...s, remote: true, dirty: false, sort: Date.parse(s.updatedAt) })),
+      .map((s) => ({ ...s, remote: true, dirty: false, pdf: false, sort: Date.parse(s.updatedAt) })),
   ].sort((a, b) => b.sort - a.sort);
   return { rows, loaded: local !== null, server, serverErr, userName, catalog };
 }
@@ -177,6 +179,7 @@ function InspList({ data }: { data: ReturnType<typeof useInspRows> }) {
                 </span>
                 <br />
                 <span className="muted">
+                  {r.pdf && <span className="pdft">PDF</span>}
                   {r.code} · {fmtDate(r.inspectionDate)} · {r.items} mã hàng ·{" "}
                   {r.inspectorIds.map(userName).filter(Boolean).join(", ")}
                 </span>

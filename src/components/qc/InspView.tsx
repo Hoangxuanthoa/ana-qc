@@ -8,6 +8,7 @@ import { useQc } from "./store";
 import { RESULT_LABEL, Sheet, SyncError, TopBar, numOrNull, badgeClass } from "./common";
 import { COMPANY_AQL, aqlText, evalItem, sameAql, type AqlStd } from "@/lib/qc/aql";
 import { AqlField } from "./AqlField";
+import { ReportCard } from "./ReportCard";
 import { checklistProgress, finalResult, itemResult } from "@/lib/qc/checklist";
 import { FINAL_GROUPS } from "@/lib/qc/config";
 import { fmtDate, uuid } from "@/lib/qc/util";
@@ -133,6 +134,11 @@ export function InspView() {
         {!i.items.length && (
           <div className="empty" style={{ padding: "24px 10px" }}>
             Chưa có mã hàng. Thêm mã hàng đầu tiên để bắt đầu kiểm.
+          </div>
+        )}
+        {(i.status === "DONE" || i.reports?.en || i.reports?.vi) && (
+          <div style={{ marginTop: 16 }}>
+            <ReportCard />
           </div>
         )}
       </div>

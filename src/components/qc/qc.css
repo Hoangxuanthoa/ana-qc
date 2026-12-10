@@ -292,3 +292,17 @@ div.f{margin:0 0 12px}
 .aqlf .row{display:flex;gap:10px}
 .aqlf .spec3{grid-template-columns:repeat(3,1fr)}
 .aqlf select{padding:10px 8px}
+
+/* 10/12: bảng trượt không chui dưới thanh trạng thái iPhone (giờ, pin) */
+.scrim{padding-top:calc(var(--safe-t) + 12px)}
+.sheet{max-height:100%}
+.sheet .sh{flex:none}
+.sheet .sb{flex:1 1 auto;min-height:0}
+.sheet .sf{flex:none}
+.pdft{display:inline-block;font-size:10px;font-weight:800;padding:0 5px;border-radius:4px;background:#c2372b;color:#fff;margin-right:5px;vertical-align:1px}
+.repfile{display:flex;align-items:center;gap:10px;margin:0 0 10px}
+.repfile .grow{flex:1;min-width:0}
+.repfile b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.repfile small{color:var(--mute);font-size:12.5px}
+.pdfi{flex:none;width:40px;height:48px;border-radius:6px;background:#c2372b;color:#fff;font-weight:800;font-size:12px;display:grid;place-items:center}
+.repwarn{background:#fffaf0;border:1px solid #f0c77a;border-radius:10px;padding:8px 10px;font-size:13px;color:#8a5a00;margin:0 0 10px}

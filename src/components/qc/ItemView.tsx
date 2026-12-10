@@ -49,11 +49,6 @@ export function ItemView() {
             ‹
           </button>
         }
-        right={
-          <button className="ib" aria-label="Sửa mã hàng" onClick={() => openSheet((c) => <ItemSheet id={it.id} close={c} />)}>
-            ✎
-          </button>
-        }
       />
       <div className="page">
         <SyncError />
@@ -67,10 +62,13 @@ export function ItemView() {
               <div className="ord">{it.description || "Chưa có mô tả"}</div>
             </div>
             {res && (
-              <span className={`badge ${badgeClass(res)}`} style={{ fontSize: 14 }}>
+              <span className={`badge ${badgeClass(res)}`} style={{ fontSize: 14, marginTop: 6 }}>
                 {RESULT_LABEL[res]}
               </span>
             )}
+            <button className="edit" onClick={() => openSheet((c) => <ItemSheet id={it.id} close={c} />)}>
+              Sửa
+            </button>
           </div>
           <div className="info2" style={{ marginTop: 14 }}>
             <div>

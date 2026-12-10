@@ -1,24 +1,17 @@
 "use client";
 
-import { useState } from "react";
 import { useQc } from "./store";
-import { RESULT_LABEL, Sheet, SyncError, TopBar, badgeClass, missingGroups } from "./common";
+import { RESULT_LABEL, SyncError, TopBar, badgeClass, missingGroups } from "./common";
 import { evalItem } from "@/lib/qc/aql";
 import { checkpoints, checkState, finalResult, itemResult } from "@/lib/qc/checklist";
-import { Local } from "@/lib/qc/local-db";
-import { buildReport, reportFileName } from "@/lib/qc/report";
-import { Sync } from "@/lib/qc/sync";
-import { api } from "@/lib/qc/util";
+import { ReportCard } from "./ReportCard";
 import type { QcResult } from "@/lib/qc/types";
 
 const SEVS = ["CR", "MA", "MI"] as const;
-const fmtSize = (b: number) => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))} KB` : `${(b / 1048576).toFixed(1)} MB`);
 const OVERRIDES: (QcResult | null)[] = [null, "PASS", "FAIL", "PENDING"];
 
 export function FinishView() {
-  const { insp, photos, catalog, update, setView, openSheet, toast } = useQc();
-  const [prog, setProg] = useState<{ f: number; t: string } | null>(null);
-  const [busy, setBusy] = useState(false);
+  const { insp, photos, update, setView } = useQc();
   if (!insp) return null;
   const i = insp;
   const r = finalResult(i);
@@ -30,52 +23,6 @@ export function FinishView() {
       todo: checkpoints().filter((g) => checkState(it, g) === "TODO").map((g) => g.vi),
     }))
     .filter((x) => x.m.length || x.und || x.todo.length);
-
-  // Một bản PDF duy nhất (nhãn tiếng Anh). Lưu trên máy chủ ở ô "en".
-  async function makeReport() {
-    const lang = "en";
-    setBusy(true);
-    try {
-      setProg({ f: 0.02, t: "Đang chuẩn bị..." });
-      if (i.status !== "DONE") await update((d) => void (d.status = "DONE"));
-      const cur = (await Local.getInspection(i.id))!;
-      const all = (await Local.photosOf(i.id)).filter((p) => !p.deleted);
-      const blob = await buildReport(cur, all, catalog, (f, t) => setProg({ f, t }));
-      const name = reportFileName(cur);
-      const file = new File([blob], name, { type: "application/pdf" });
-      setProg({ f: 1, t: `Xong · ${fmtSize(blob.size)}` });
-      openSheet((close) => <PdfSheet file={file} close={close} />);
-
-      // Lưu một bản lên máy chủ để văn phòng/ERP tải lại sau.
-      if (!navigator.onLine) {
-        setProg({ f: 1, t: "Chưa có mạng — báo cáo chưa lưu lên máy chủ, tạo lại khi có mạng." });
-        return;
-      }
-      setProg({ f: 1, t: "Đang lưu báo cáo lên máy chủ..." });
-      try {
-        await Sync.flush();
-        const fresh = await Local.getInspection(i.id);
-        if (fresh?.dirty) throw new Error(Sync.get().error || "Phiếu chưa đồng bộ xong");
-        const { url, key } = await api<{ url: string; key: string }>("/api/upload-url", {
-          method: "POST",
-          json: { inspectionId: i.id, kind: "report", lang },
-        });
-        const put = await fetch(url, { method: "PUT", body: blob, headers: { "Content-Type": "application/pdf" } });
-        if (!put.ok) throw new Error(`Gửi file lỗi (${put.status})`);
-        await api("/api/reports", { method: "POST", json: { inspectionId: i.id, lang, r2Key: key } });
-        await update((d) => void (d.reports = { ...d.reports, [lang]: key }), { local: true });
-        setProg({ f: 1, t: "Đã lưu báo cáo lên máy chủ." });
-      } catch (e) {
-        setProg({ f: 1, t: `Chưa lưu được lên máy chủ: ${e instanceof Error ? e.message : e}` });
-      }
-    } catch (e) {
-      console.error(e);
-      toast(`Lỗi tạo báo cáo: ${e instanceof Error ? e.message : e}`, 4000);
-      setProg(null);
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <>
@@ -172,86 +119,8 @@ export function FinishView() {
           </label>
         </div>
 
-        <div className="card">
-          <h3>Báo cáo PDF</h3>
-          <SavedReports />
-          {prog && (
-            <>
-              <div className="progress">
-                <i style={{ width: `${Math.round(prog.f * 100)}%` }} />
-              </div>
-              <p className="muted">{prog.t}</p>
-            </>
-          )}
-          <button className="btn block" style={{ marginTop: 10 }} disabled={busy} onClick={makeReport}>
-            {busy ? "Đang tạo…" : "Tạo báo cáo PDF"}
-          </button>
-          <p className="muted" style={{ margin: "8px 0 0" }}>
-            Tiêu đề, mục kiểm, tên lỗi in tiếng Anh. Mô tả, ghi chú, nhận xét giữ nguyên tiếng Việt như QC gõ.
-          </p>
-        </div>
+        <ReportCard />
       </div>
     </>
-  );
-}
-
-// Link mở báo cáo đã lưu trên máy chủ (link có thời hạn 1 giờ).
-function SavedReports() {
-  const { insp, toast } = useQc();
-  const reps = insp?.reports ?? {};
-  // Bản mới lưu ở "en"; phiếu cũ có thể chỉ có bản "vi".
-  const key = reps.en ?? reps.vi;
-  if (!key) return null;
-  async function open(key: string) {
-    const w = window.open("", "_blank");
-    try {
-      const { url } = await api<{ url: string }>(`/api/file-url?key=${encodeURIComponent(key)}`);
-      if (w) w.location.href = url;
-      else location.href = url;
-    } catch (e) {
-      w?.close();
-      toast(e instanceof Error ? e.message : String(e));
-    }
-  }
-  return (
-    <p style={{ margin: "4px 0" }}>
-      <a href="#" onClick={(e) => (e.preventDefault(), open(key))}>
-        Mở báo cáo đã lưu trên máy chủ
-      </a>
-    </p>
-  );
-}
-
-function PdfSheet({ file, close }: { file: File; close: () => void }) {
-  const { toast } = useQc();
-  const [url] = useState(() => URL.createObjectURL(file));
-  async function share() {
-    try {
-      if (navigator.canShare?.({ files: [file] })) await navigator.share({ files: [file], title: file.name });
-      else toast("Máy không hỗ trợ chia sẻ, hãy bấm Mở PDF");
-    } catch (e) {
-      if ((e as Error).name !== "AbortError") toast((e as Error).message);
-    }
-  }
-  return (
-    <Sheet
-      title="Báo cáo đã tạo"
-      close={close}
-      foot={
-        <>
-          <a className="btn ghost" href={url} target="_blank" rel="noopener" download={file.name}>
-            Mở PDF
-          </a>
-          <button className="btn" onClick={share}>
-            Chia sẻ
-          </button>
-        </>
-      }
-    >
-      <p>
-        <b>{file.name}</b>
-      </p>
-      <p className="muted">{fmtSize(file.size)}</p>
-    </Sheet>
   );
 }

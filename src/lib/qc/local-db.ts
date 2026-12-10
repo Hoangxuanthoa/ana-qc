@@ -98,4 +98,14 @@ export const Local = {
   async putCatalog(c: Catalog) {
     await (await db()).put("kv", c, "catalog");
   },
+  // Bản PDF xuất gần nhất của 1 phiếu, giữ trên máy để mở lại ngay không cần dựng lại.
+  async getReport(inspectionId: string) {
+    return (await db()).get("kv", `report:${inspectionId}`) as Promise<LocalReport | undefined>;
+  },
+  async putReport(inspectionId: string, r: LocalReport) {
+    await (await db()).put("kv", r, `report:${inspectionId}`);
+  },
 };
+
+// at = lúc xuất; inspUpdatedAt = phiếu sửa lần cuối lúc xuất (để biết phiếu đã sửa sau đó chưa).
+export type LocalReport = { blob: Blob; name: string; at: number; inspUpdatedAt: number };

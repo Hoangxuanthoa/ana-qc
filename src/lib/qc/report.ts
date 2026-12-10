@@ -21,12 +21,14 @@ const L = {
     res: { PASS: "PASS", FAIL: "FAIL", PENDING: "PENDING" },
     checkpoints: "Checkpoints", cpResult: "Result", cpDetail: "Details (actual / spec)", photosN: "photos", readings: "readings", max: "max", avg: "avg",
     cp: { PASS: "Pass", FAIL: "Fail", NA: "N/A", TODO: "Not checked" }, clickHint: "Click a photo to view full resolution",
-    aqlStd: "Inspection standard",
+    aqlStd: "AQL standard", overall: "Overall result", remarksCol: "Remarks", lotSample: "Lot / Sample", allowedShort: "Found / allowed",
+    defectsN: "defect(s)",
 } as const;
 
 type RGB = [number, number, number];
 const C: Record<string, RGB> = {
-  dark: [31, 42, 36], ink: [28, 31, 29], mute: [110, 114, 108], line: [222, 217, 206], soft: [246, 243, 236],
+  dark: [31, 42, 36], ink: [28, 31, 29], mute: [96, 102, 98], line: [222, 217, 206], soft: [246, 243, 236],
+  grid: [154, 163, 157], lab: [243, 245, 242], head: [231, 238, 233], brand: [31, 92, 63], badBg: [251, 233, 231],
   good: [31, 122, 67], bad: [194, 55, 43], pend: [44, 79, 140], white: [255, 255, 255],
 };
 
@@ -75,6 +77,7 @@ export async function buildReport(
   photos: LocalPhoto[],
   catalog: Catalog,
   onProg: (f: number, t: string) => void = () => {},
+  opts: { links?: boolean } = {},
 ): Promise<Blob> {
   const { jsPDF } = await import("jspdf");
   const std = insp.aql ?? COMPANY_AQL;
@@ -82,7 +85,8 @@ export async function buildReport(
   const defName = (df: { defectTypeId: string | null; nameEn: string; nameVi: string }) =>
     catalog.defects.find((x) => x.id === df.defectTypeId)?.nameEn || df.nameEn || df.nameVi || "?";
   const fonts = await loadFonts();
-  const links = await photoLinks(insp.id);
+  // links: false = không gắn link xem ảnh gốc (bản xem thử, không tạo mã chia sẻ).
+  const links = opts.links === false ? {} : await photoLinks(insp.id);
   let hinted = false;
   const doc: JsPDF = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.addFileToVFS("BVP-R.ttf", fonts.r);
@@ -116,282 +120,261 @@ export async function buildReport(
   const cust = catalog.customers.find((c) => c.code === insp.customerCode);
   const d = fmtDate(insp.inspectionDate);
 
-  /* ---------- trang bìa ---------- */
-  fill(C.dark);
-  doc.rect(0, 0, W, 30, "F");
-  font(9, true, [190, 210, 198]);
-  doc.text(COMPANY, M0, 11);
-  font(18, true, C.white);
-  doc.text(L.title, M0, 21);
-  font(8.5, false, [210, 220, 214]);
-  doc.text(`${L.reportId}: ${insp.code}`, W - M0, 11, { align: "right" });
-  doc.text(d, W - M0, 16, { align: "right" });
-  y = 38;
-  fill(resCol(overall));
-  doc.roundedRect(W - M0 - 52, y, 52, 24, 2.5, 2.5, "F");
-  font(8, false, C.white);
-  doc.text(L.result.toUpperCase(), W - M0 - 26, y + 7, { align: "center" });
-  font(16, true, C.white);
-  doc.text(resText(overall), W - M0 - 26, y + 17, { align: "center" });
-
-  const info: [string, string][] = [
-    [L.customer, [insp.customerCode, cust && cust.name !== cust.code ? cust.name : ""].filter(Boolean).join(" · ")],
-    [L.order, insp.orderNo],
-    [L.pi, insp.piNo],
-    [L.date, d],
-    [L.inspector, names],
-    [L.sales, insp.sales],
-    [L.total, insp.totalQty ? insp.totalQty.toLocaleString("en-US") + " pcs" : ""],
-    [L.packed, insp.packedPct != null ? insp.packedPct + "%" : ""],
-  ];
-  const colW = (CW - 58) / 2;
-  info.forEach((r, k) => {
-    const cx = M0 + (k % 2) * colW;
-    const cy = y + Math.floor(k / 2) * 11;
-    font(7.5, false, C.mute);
-    doc.text(r[0], cx, cy + 3);
-    font(10.5, true);
-    doc.text(first(r[1] || "—", colW - 4), cx, cy + 8);
-  });
-  y += 4 * 11 + 6;
-
-  font(12, true);
-  doc.text(L.summary, M0, y);
-  y += 4;
-  const cols: { t: string; w: number; left?: boolean }[] = [
-    { t: L.item, w: 38, left: true }, { t: L.supplier, w: 46, left: true }, { t: L.lot, w: 16 }, { t: L.sample, w: 15 },
-    { t: "Cr", w: 15 }, { t: "Ma", w: 15 }, { t: "Mi", w: 15 }, { t: L.result, w: CW - 160 },
-  ];
-  const thead = () => {
-    fill(C.soft);
-    doc.rect(M0, y, CW, 8, "F");
-    let x = M0;
-    font(8, true, C.mute);
-    cols.forEach((c) => {
-      doc.text(c.t, c.left ? x + 2 : x + c.w / 2, y + 5.3, { align: c.left ? "left" : "center" });
-      x += c.w;
-    });
-    y += 8;
+  const supName = (name: string) => {
+    const s = catalog.suppliers.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    return s?.code ? `${s.code} ${name}` : name;
   };
-  thead();
   const SEVS = ["CR", "MA", "MI"] as const;
-  for (const it of insp.items) {
-    if (ensure(9)) thead();
-    const a = evalItem(it, std);
-    let x = M0;
-    const ir = itemResult(it, std);
-    const vals = [it.itemNo, it.supplierName, it.lotQty ?? "", a.sample, ...SEVS.map((s) => `${a.found[s]}/${a.allow[s]}`), resText(ir)];
-    vals.forEach((v, k) => {
-      const c = cols[k];
-      const over = k >= 4 && k <= 6 && a.found[SEVS[k - 4]] > a.allow[SEVS[k - 4]];
-      font(8.5, k === 0 || k === 7 || over, k === 7 ? resCol(ir) : over ? C.bad : C.ink);
-      doc.text(first(String(v ?? ""), c.w - 3), c.left ? x + 2 : x + c.w / 2, y + 5.5, { align: c.left ? "left" : "center" });
-      x += c.w;
+
+  /* ---------- bảng kẻ ô ---------- */
+  type Cell = { t: string; bold?: boolean; color?: RGB; fill?: RGB; align?: "left" | "center" | "right"; span?: number; size?: number };
+  const PAD = 1.8, LH = 3.9;
+  const lab = (t: string, span = 1): Cell => ({ t, fill: C.lab, color: C.mute, size: 7.5, span });
+  const head = (t: string, align: Cell["align"] = "left"): Cell => ({ t, fill: C.head, bold: true, color: C.dark, size: 7.8, align });
+  // Vẽ 1 dòng bảng; ô tự xuống dòng, cả dòng cao theo ô nhiều chữ nhất.
+  // Sang trang thì gọi again() để vẽ lại dòng tiêu đề bảng.
+  const drawRow = (cells: Cell[], widths: number[], minH = 7, again?: () => void) => {
+    let k = 0;
+    const placed = cells.map((c) => {
+      const span = c.span ?? 1;
+      const x = M0 + widths.slice(0, k).reduce((a, b) => a + b, 0);
+      const w = widths.slice(k, k + span).reduce((a, b) => a + b, 0);
+      k += span;
+      font(c.size ?? 8.5, !!c.bold);
+      const lines = (c.t ? (doc.splitTextToSize(c.t, w - 2 * PAD) as string[]) : [""]).slice(0, 12);
+      return { c, x, w, lines };
     });
-    stroke(C.line);
-    doc.line(M0, y + 8.5, M0 + CW, y + 8.5);
-    y += 8.5;
-  }
-  font(7.5, false, C.mute);
-  doc.text(L.allowed, M0, y + 4.5);
-  font(7.5, true, C.ink);
-  doc.text(first(`${L.aqlStd}: ${aqlTextEn(std)}`, CW), M0, y + 9);
-  y += 15;
+    const h = Math.max(minH, ...placed.map((p) => p.lines.length * LH + 2 * PAD));
+    if (ensure(h) && again) again();
+    doc.setLineWidth(0.2);
+    for (const p of placed) {
+      if (p.c.fill) {
+        fill(p.c.fill);
+        doc.rect(p.x, y, p.w, h, "F");
+      }
+      stroke(C.grid);
+      doc.rect(p.x, y, p.w, h, "S");
+      font(p.c.size ?? 8.5, !!p.c.bold, p.c.color ?? C.ink);
+      const al = p.c.align ?? "left";
+      const tx = al === "left" ? p.x + PAD : al === "center" ? p.x + p.w / 2 : p.x + p.w - PAD;
+      const ty0 = y + (h - p.lines.length * LH) / 2 + LH * 0.75;
+      p.lines.forEach((ln, i) => doc.text(ln, tx, ty0 + i * LH, { align: al }));
+    }
+    y += h;
+  };
+  const sectionTitle = (t: string) => {
+    ensure(14);
+    font(10, true, C.dark);
+    doc.text(t, M0, y + 4);
+    y += 6.5;
+  };
+  // Ô kết quả tô màu (chữ trắng trên nền xanh / đỏ / xanh dương).
+  const resCell = (r: QcResult | null, span = 1): Cell => ({ t: resText(r), bold: true, color: C.white, fill: resCol(r), align: "center", span });
+  const pageHead = (small: string, big: string, right: () => void) => {
+    font(7.5, false, C.mute);
+    doc.text(small, M0, 11);
+    font(15, true, C.brand);
+    doc.text(big, M0, 18.5);
+    right();
+    doc.setLineWidth(0.8);
+    stroke(C.brand);
+    doc.line(M0, 22, W - M0, 22);
+    doc.setLineWidth(0.2);
+    y = 27;
+  };
 
-  font(12, true);
-  ensure(20);
-  doc.text(L.remarks, M0, y);
-  y += 5;
-  font(9.5, false);
-  const rl: string[] = doc.splitTextToSize(insp.remarksVi || L.none, CW - 8);
-  fill(C.soft);
-  doc.roundedRect(M0, y, CW, rl.length * 4.6 + 7, 2, 2, "F");
-  doc.text(rl, M0 + 4, y + 6);
-  y += rl.length * 4.6 + 14;
-
-  ensure(26);
-  stroke(C.line);
-  [[L.signInsp, names], [L.signAppr, ""]].forEach((s, k) => {
-    const x = M0 + k * (CW / 2 + 4);
-    font(8.5, false, C.mute);
-    doc.text(s[0], x, y);
-    doc.line(x, y + 16, x + CW / 2 - 8, y + 16);
-    font(9, true);
-    doc.text(s[1], x, y + 21);
+  /* ---------- trang đầu: tổng hợp ---------- */
+  pageHead(COMPANY, L.title, () => {
+    font(8, false, C.mute);
+    doc.text(`${L.reportId}: `, W - M0 - doc.getTextWidth(insp.code) - 1, 12, { align: "right" });
+    font(8, true);
+    doc.text(insp.code, W - M0, 12, { align: "right" });
+    font(8, false, C.mute);
+    doc.text(d, W - M0, 17.5, { align: "right" });
   });
+
+  const IW = [30, 63, 30, 63];
+  drawRow([lab(L.customer), { t: [insp.customerCode, cust && cust.name !== cust.code ? cust.name : ""].filter(Boolean).join(" · ") || "—", bold: true }, lab(L.order), { t: insp.orderNo || "—", bold: true }], IW);
+  drawRow([lab(L.pi), { t: insp.piNo || "—" }, lab(L.date), { t: d }], IW);
+  drawRow([lab(L.total), { t: insp.totalQty ? insp.totalQty.toLocaleString("en-US") + " pcs" : "—" }, lab(L.packed), { t: insp.packedPct != null ? insp.packedPct + "%" : "—" }], IW);
+  drawRow([lab(L.sales), { t: insp.sales || "—" }, lab(L.inspector), { t: names || "—" }], IW);
+  drawRow([lab(L.aqlStd), { t: aqlTextEn(std), span: 3 }], IW);
+  drawRow([lab(L.overall), resCell(overall, 3)], IW, 9);
+  y += 6;
+
+  sectionTitle(L.summary);
+  const SW = [26, 36, 15, 15, 12, 12, 12, 18, 40];
+  const sumHead = () =>
+    drawRow(
+      [head(L.item), head(L.supplier), head(L.lot, "center"), head(L.sample, "center"), head("Cr", "center"), head("Ma", "center"), head("Mi", "center"), head(L.result, "center"), head(L.remarksCol)],
+      SW,
+    );
+  sumHead();
+  for (const it of insp.items) {
+    const a = evalItem(it, std);
+    const ir = itemResult(it, std);
+    const why = [
+      ...SEVS.filter((k) => a.found[k] > a.allow[k]).map((k) => `${L.sev[k]} ${a.found[k]}/${a.allow[k]}`),
+      ...checkpoints()
+        .filter((g) => checkState(it, g) === "FAIL")
+        .map((g) => `${g.en || g.vi}: ${L.cp.FAIL}`),
+    ].join("; ");
+    const sev = (k: (typeof SEVS)[number]): Cell => {
+      const over = a.found[k] > a.allow[k];
+      return { t: `${a.found[k]}/${a.allow[k]}`, align: "center", bold: over, color: over ? C.bad : C.ink, fill: over ? C.badBg : undefined };
+    };
+    drawRow(
+      [
+        { t: it.itemNo, bold: true },
+        { t: supName(it.supplierName) || "—", size: 8 },
+        { t: it.lotQty != null ? it.lotQty.toLocaleString("en-US") : "—", align: "center" },
+        { t: String(a.sample), align: "center" },
+        sev("CR"),
+        sev("MA"),
+        sev("MI"),
+        resCell(ir),
+        { t: why, size: 7.5, color: C.bad },
+      ],
+      SW,
+      7,
+      sumHead,
+    );
+  }
+  font(7, false, C.mute);
+  doc.text(L.allowed, M0, y + 3.5);
+  y += 9;
+
+  sectionTitle(L.remarks);
+  drawRow([{ t: insp.remarksVi || L.none, size: 9 }], [CW], 16);
+  y += 8;
+
+  ensure(30);
+  const half = [CW / 2, CW / 2];
+  drawRow([head(L.signInsp), head(L.signAppr)], half);
+  const sy = y;
+  drawRow([{ t: "" }, { t: "" }], half, 22);
+  font(9, true);
+  doc.text(names, M0 + PAD, sy + 19);
 
   /* ---------- từng mã hàng ---------- */
   const total = photos.length || 1;
   let done = 0;
   const cellW = (CW - 8) / 3, imgH = 46, capH = 6;
+  const cpCol: Record<CheckState, RGB> = { PASS: C.good, FAIL: C.bad, NA: C.mute, TODO: C.mute };
   for (let n = 0; n < insp.items.length; n++) {
     const it = insp.items[n];
     const a = evalItem(it, std);
-    doc.addPage();
-    fill(C.dark);
-    doc.rect(0, 0, W, 20, "F");
-    font(8, false, [190, 210, 198]);
-    doc.text(`${L.item} ${n + 1}/${insp.items.length} · ${insp.customerCode} · ${insp.orderNo}`, M0, 8);
-    font(14, true, C.white);
-    doc.text(it.itemNo, M0, 15.5);
     const ir = itemResult(it, std);
-    fill(resCol(ir));
-    doc.roundedRect(W - M0 - 32, 5, 32, 10, 2, 2, "F");
-    font(10, true, C.white);
-    doc.text(resText(ir), W - M0 - 16, 11.6, { align: "center" });
-    y = 27;
-
-    const facts: [string, unknown][] = [
-      [L.desc, it.description], [L.supplier, it.supplierName], [L.lot, it.lotQty],
-      [L.sample, a.sample], [L.sampleCarton, it.sampleCartons], [L.cartonSize, it.cartonSize],
-    ];
-    const fw = CW / 3;
-    facts.forEach((f, k) => {
-      const cx = M0 + (k % 3) * fw;
-      const cy = y + Math.floor(k / 3) * 10;
-      font(7.5, false, C.mute);
-      doc.text(f[0], cx, cy + 3);
-      font(9.5, true);
-      doc.text(first(f[1] == null || f[1] === "" ? "—" : String(f[1]), fw - 3) || "—", cx, cy + 7.5);
+    doc.addPage();
+    pageHead(`Item ${n + 1}/${insp.items.length} · ${[insp.customerCode, insp.orderNo].filter(Boolean).join(" · ")}`, it.itemNo, () => {
+      fill(resCol(ir));
+      doc.roundedRect(W - M0 - 30, 9, 30, 10, 1.5, 1.5, "F");
+      font(10, true, C.white);
+      doc.text(resText(ir), W - M0 - 15, 15.6, { align: "center" });
     });
-    y += 22;
 
-    SEVS.forEach((k, j) => {
-      const x = M0 + j * (CW / 3);
-      const over = a.found[k] > a.allow[k];
-      fill(over ? [251, 233, 231] : C.soft);
-      doc.roundedRect(x, y, CW / 3 - 3, 12, 2, 2, "F");
-      font(8, false, C.mute);
-      doc.text(L.sev[k], x + 3, y + 5);
-      font(11, true, over ? C.bad : C.ink);
-      doc.text(`${a.found[k]} / ${a.allow[k]}`, x + CW / 3 - 6, y + 8.3, { align: "right" });
-    });
-    y += 18;
+    drawRow([lab(L.desc), { t: it.description || "—", span: 3 }], IW);
+    drawRow([lab(L.supplier), { t: supName(it.supplierName) || "—" }, lab(L.lotSample), { t: `${it.lotQty != null ? it.lotQty.toLocaleString("en-US") : "—"} / ${a.sample}` }], IW);
+    drawRow([lab(L.sampleCarton), { t: it.sampleCartons != null ? String(it.sampleCartons) : "—" }, lab(L.cartonSize), { t: it.cartonSize || "—" }], IW);
+    // Mỗi mức lỗi 1 ô; ô nào vượt mức cho phép thì tô đỏ.
+    drawRow(
+      [
+        lab(L.allowedShort),
+        ...SEVS.map((k): Cell => {
+          const o = a.found[k] > a.allow[k];
+          return { t: `${L.sev[k]}  ${a.found[k]} / ${a.allow[k]}`, bold: o, color: o ? C.bad : C.ink, fill: o ? C.badBg : undefined };
+        }),
+      ],
+      [30, 52, 52, 52],
+    );
+    if (it.noteVi) drawRow([lab(L.note), { t: it.noteVi, span: 3 }], IW);
+    y += 5;
 
-    // Bảng mục kiểm: kết quả + số đo thực tế / chuẩn.
-    const ip0 = photos.filter((p) => p.itemId === it.id);
-    const cpCol: Record<CheckState, RGB> = { PASS: C.good, FAIL: C.bad, NA: C.mute, TODO: C.mute };
-    font(11, true);
-    ensure(16);
-    doc.text(L.checkpoints, M0, y + 3);
+    sectionTitle(L.defects);
+    const DW = [9, 79, 16, 12, 70];
+    const defHead = () => drawRow([head("#", "center"), head(L.defect), head(L.cls, "center"), head(L.qty, "center"), head(L.note)], DW);
+    defHead();
+    if (!it.defects.length) drawRow([{ t: L.none, span: 5, color: C.mute }], DW);
+    it.defects.forEach((df, k) =>
+      drawRow(
+        [
+          { t: String(k + 1), align: "center" },
+          { t: defName(df) },
+          { t: df.severity ? SEV_LABEL[df.severity] : "-", align: "center", bold: true, color: df.severity === "CR" || df.severity === "MA" ? C.bad : C.ink },
+          { t: String(df.qty), align: "center" },
+          { t: df.noteVi || "", size: 8 },
+        ],
+        DW,
+        7,
+        defHead,
+      ),
+    );
     y += 6;
-    fill(C.soft);
-    doc.rect(M0, y, CW, 7, "F");
-    font(8, true, C.mute);
-    doc.text(L.checkpoints, M0 + 2, y + 4.8);
-    doc.text(L.cpResult, M0 + 52, y + 4.8);
-    doc.text(L.cpDetail, M0 + 80, y + 4.8);
-    y += 7;
+
+    // Mỗi mục kiểm: thanh tiêu đề (tên + chi tiết + kết quả) rồi lưới ảnh.
+    const ip = photos.filter((p) => p.itemId === it.id);
+    type Block = { title: string; detail: string; status: string; col: RGB; list: LocalPhoto[]; def: boolean };
+    const blocks: Block[] = [];
     for (const g of checkpoints()) {
       const st = checkState(it, g);
+      const list = ip.filter((p) => p.groupKey === g.k).sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || a.takenAt - b.takenAt);
+      if (!list.length && st !== "FAIL") continue; // không ảnh, không lỗi → bỏ cho gọn
       const m = g.measure;
       const vals = valuesOf(it, g.k);
       const spec = specOf(it, g.k);
       let detail = "";
-      if (m?.kind === "slots") {
-        detail = g
-          .shots!.map(([vi, enName], i) => {
-            const sp = spec[i] != null ? ` / ${fmtNum(spec[i])}` : "";
-            return `${enName || vi} ${fmtNum(vals[i])}${sp} ${m.units[i]}`;
-          })
-          .join("  ·  ");
-      } else if (m?.kind === "readings") {
+      if (m?.kind === "slots" && vals.some((v) => v != null))
+        detail = g.shots!.map(([vi, enName], i) => `${enName || vi} ${fmtNum(vals[i])}${spec[i] != null ? "/" + fmtNum(spec[i]) : ""}${m.units[i]}`).join(" · ");
+      else if (m?.kind === "readings") {
         const r = readingsSummary(vals);
-        detail = r
-          ? `${r.n} ${L.readings} · ${L.max} ${fmtNum(r.max)}${m.unit} · ${L.avg} ${fmtNum(r.avg)}${m.unit} (≤ ${m.max}${m.unit})`
-          : `≤ ${m.max}${m.unit}`;
-      } else {
-        const n = ip0.filter((p) => p.groupKey === g.k).length;
-        detail = n ? `${n} ${L.photosN}` : "";
+        if (r) detail = `${r.n} ${L.readings} · ${L.max} ${fmtNum(r.max)}${m.unit} (≤ ${m.max}${m.unit})`;
       }
-      const dl: string[] = doc.splitTextToSize(detail, CW - 82);
-      const h = Math.max(7, dl.length * 4 + 3);
-      ensure(h);
-      font(8.5, false);
-      doc.text(first(g.en || g.vi, 48), M0 + 2, y + 4.8);
-      font(8.5, true, cpCol[st]);
-      doc.text(L.cp[st], M0 + 52, y + 4.8);
-      font(8.5, false, st === "FAIL" && m ? C.bad : C.ink);
-      doc.text(dl, M0 + 80, y + 4.8);
-      stroke(C.line);
-      doc.line(M0, y + h, M0 + CW, y + h);
-      y += h;
+      blocks.push({ title: g.en || g.vi, detail, status: L.cp[st], col: cpCol[st], list, def: false });
     }
-    y += 6;
-
-    if (it.noteVi) {
-      font(9, false);
-      const nl: string[] = doc.splitTextToSize(`${L.note}: ${it.noteVi}`, CW);
-      ensure(nl.length * 4.5 + 4);
-      doc.text(nl, M0, y + 3);
-      y += nl.length * 4.5 + 4;
-    }
-
-    font(11, true);
-    ensure(16);
-    doc.text(L.defects, M0, y + 3);
-    y += 6;
-    if (!it.defects.length) {
-      font(9, false, C.mute);
-      doc.text(L.none, M0, y + 3);
-      y += 8;
-    } else {
-      fill(C.soft);
-      doc.rect(M0, y, CW, 7, "F");
-      font(8, true, C.mute);
-      doc.text("#", M0 + 2, y + 4.8);
-      doc.text(L.defect, M0 + 10, y + 4.8);
-      doc.text(L.cls, M0 + 110, y + 4.8);
-      doc.text(L.qty, M0 + 125, y + 4.8);
-      doc.text(L.note, M0 + 138, y + 4.8);
-      y += 7;
-      it.defects.forEach((df, k) => {
-        const name = defName(df);
-        const nl: string[] = doc.splitTextToSize(df.noteVi || "", CW - 140);
-        const h = Math.max(7, nl.length * 4 + 3);
-        ensure(h);
-        font(8.5, false);
-        doc.text(String(k + 1), M0 + 2, y + 4.8);
-        doc.text(first(name, 98), M0 + 10, y + 4.8);
-        font(8.5, true, df.severity === "CR" || df.severity === "MA" ? C.bad : C.ink);
-        doc.text(df.severity ? SEV_LABEL[df.severity] : "-", M0 + 110, y + 4.8);
-        font(8.5, false);
-        doc.text(String(df.qty), M0 + 125, y + 4.8);
-        doc.text(nl, M0 + 138, y + 4.8);
-        stroke(C.line);
-        doc.line(M0, y + h, M0 + CW, y + h);
-        y += h;
+    const dph = ip.filter((p) => p.groupKey === DEFECT_GROUP).sort((a, b) => a.takenAt - b.takenAt);
+    if (dph.length)
+      blocks.push({
+        title: L.defPhotos,
+        detail: "",
+        status: `${it.defects.length} ${L.defectsN}`,
+        col: it.defects.length ? C.bad : C.mute,
+        list: dph,
+        def: true,
       });
-      y += 4;
-    }
 
-    const ip = photos.filter((p) => p.itemId === it.id);
-    const blocks = FINAL_GROUPS.map((g) => ({
-      title: g.en || g.vi,
-      def: false,
-      list: ip.filter((p) => p.groupKey === g.k).sort((a, b) => (a.slot ?? 99) - (b.slot ?? 99) || a.takenAt - b.takenAt),
-    }))
-      .concat([{ title: L.defPhotos, def: true, list: ip.filter((p) => p.groupKey === DEFECT_GROUP).sort((a, b) => a.takenAt - b.takenAt) }])
-      .filter((b) => b.list.length);
+    const bar = (b: Block, cont = false) => {
+      const h = 7;
+      fill(C.lab);
+      doc.rect(M0, y, CW, h, "F");
+      stroke(C.grid);
+      doc.rect(M0, y, CW, h, "S");
+      font(8.5, true, C.dark);
+      const t = `${b.title}${cont ? ` (${L.cont})` : b.list.length ? ` (${b.list.length})` : ""}`;
+      doc.text(t, M0 + PAD, y + 4.7);
+      font(8.5, true, b.col);
+      doc.text(b.status, W - M0 - PAD, y + 4.7, { align: "right" });
+      if (b.detail) {
+        const room = CW - doc.getTextWidth(b.status) - 8;
+        font(7.5, false, C.mute);
+        const tw = (font(8.5, true), doc.getTextWidth(t));
+        font(7.5, false, C.mute);
+        doc.text(first("· " + b.detail, room - tw), M0 + PAD + tw + 2, y + 4.7);
+      }
+      y += h + 2;
+    };
 
     for (const b of blocks) {
-      ensure(8 + imgH + capH);
-      font(10.5, true);
-      doc.text(`${b.title} (${b.list.length})`, M0, y + 4);
+      ensure(9 + (b.list.length ? imgH + capH : 0));
+      bar(b);
       if (!hinted && b.list.some((p) => links[p.id])) {
         hinted = true;
-        font(7.5, false, C.mute);
-        doc.text(L.clickHint, W - M0, y + 4, { align: "right" });
+        font(6.5, false, C.mute);
+        doc.text(L.clickHint, W - M0, y - 10.5, { align: "right" });
       }
-      y += 7;
       for (let k = 0; k < b.list.length; k++) {
         const col = k % 3;
         if (col === 0 && k > 0) y += imgH + capH + 3;
-        if (col === 0 && ensure(imgH + capH)) {
-          font(9, true, C.mute);
-          doc.text(`${b.title} (${L.cont})`, M0, y + 3);
-          y += 5;
-        }
+        if (col === 0 && ensure(imgH + capH)) bar(b, true);
         const p = b.list[k];
         const x = M0 + col * (cellW + 4);
         fill(C.soft);
@@ -426,7 +409,7 @@ export async function buildReport(
         done++;
         onProg(0.05 + 0.9 * (done / total), `${L.building} · ảnh ${done}/${photos.length}`);
       }
-      y += imgH + capH + 6;
+      if (b.list.length) y += imgH + capH + 4;
     }
   }
 
